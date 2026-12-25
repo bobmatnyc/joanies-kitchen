@@ -37,6 +37,9 @@ Allow: /about
 Disallow: /test
 Disallow: /dev
 Disallow: /_next/
+# #337: page scripts, styles and optimised images must load for crawlers to render pages
+Allow: /_next/static/
+Allow: /_next/image
 
 # Prevent indexing of duplicate content
 Disallow: /*?*env=
