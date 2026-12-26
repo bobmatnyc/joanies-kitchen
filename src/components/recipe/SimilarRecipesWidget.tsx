@@ -148,8 +148,9 @@ export function SimilarRecipesWidget({
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center justify-between">
-          <div>
+        {/* min-w-0 on the grid child and the flex child: a long recipe name must wrap. */}
+        <div className="flex min-w-0 items-center justify-between">
+          <div className="min-w-0 break-words">
             <CardTitle className="flex items-center gap-2">
               <Sparkles className="w-5 h-5 text-primary" />
               Recipes Like This

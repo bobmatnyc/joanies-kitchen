@@ -66,7 +66,7 @@ export function MobileNav() {
 
         <div className="border-t border-jk-sage my-6" role="separator" />
 
-        <div className="flex flex-col gap-2">
+        <div className="on-olive flex flex-col gap-2">
           <AuthButtons />
         </div>
       </SheetContent>

@@ -52,8 +52,10 @@ export function RecipeContentWithEdit({ recipe, isAdmin }: RecipeContentWithEdit
 
   return (
     <>
+      {/* Grid and flex children default to min-width: auto, so one long web address widened
+          the card past a phone screen. min-w-0 lets them shrink; break-words wraps it. */}
       {/* Ingredients Section */}
-      <Card className="h-fit relative group">
+      <Card className="h-fit min-w-0 relative group">
         <CardHeader>
           <div className="flex items-center justify-between">
             <div className="flex-1">
@@ -80,7 +82,7 @@ export function RecipeContentWithEdit({ recipe, isAdmin }: RecipeContentWithEdit
       </Card>
 
       {/* Instructions Section */}
-      <Card className="relative group">
+      <Card className="min-w-0 relative group">
         <CardHeader>
           <div className="flex items-center justify-between">
             <div className="flex-1">
@@ -108,7 +110,7 @@ export function RecipeContentWithEdit({ recipe, isAdmin }: RecipeContentWithEdit
                 <span className="font-semibold text-primary flex-shrink-0 min-w-[1.5rem]">
                   {index + 1}.
                 </span>
-                <span className="leading-relaxed">
+                <span className="min-w-0 break-words leading-relaxed">
                   {instruction.replace(/^Step\s+\d+:\s*/i, '').trim()}
                 </span>
               </li>

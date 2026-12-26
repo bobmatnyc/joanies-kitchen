@@ -319,7 +319,7 @@ export function IngredientsList({
             <label
               htmlFor={showCheckboxes ? `ingredient-${index}` : undefined}
               className={cn(
-                'flex-1',
+                'flex-1 min-w-0 break-words',
                 showCheckboxes && 'cursor-pointer',
                 isChecked && 'line-through opacity-60'
               )}

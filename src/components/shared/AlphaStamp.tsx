@@ -3,18 +3,12 @@
 import { BETA_LAUNCH_DATE, formatBetaLaunchDate } from '@/config/beta';
 
 /**
- * AlphaStamp - Top Secret style overlay for alpha phase
- *
- * Displays a diagonal "ALPHA - BETA LAUNCH <date>" stamp (see BETA_LAUNCH_DATE)
- * across the top corner of all pages during alpha testing.
- *
- * Features:
- * - Red "TOP SECRET" style design
- * - 45-degree rotation
- * - Semi-transparent
- * - Non-interactive (pointer-events-none)
- * - Desktop only (hidden on mobile for better UX)
- * - Production only (hidden in development)
+ * Why: visitors must see that the site is in alpha, and the notice must never cover
+ * navigation, buttons, links or titles.
+ * What: a one-line "ALPHA - BETA LAUNCH <date>" bar (see BETA_LAUNCH_DATE) above the
+ * header at every width. It is in normal page flow, so it takes its own space and scrolls
+ * away with the page. Production only.
+ * Test: `src/components/shared/__tests__/AlphaStamp.test.tsx`
  */
 export function AlphaStamp() {
   // Only show in production
@@ -25,22 +19,10 @@ export function AlphaStamp() {
   }
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-50 hidden sm:block">
-      {/* Top Secret Stamp */}
-      <div className="absolute top-8 right-8 rotate-45">
-        <div className="border-8 border-red-600 bg-red-600/10 backdrop-blur-sm px-12 py-6 shadow-2xl">
-          <div className="border-4 border-red-600 border-dashed px-8 py-4">
-            <div className="text-center">
-              <div className="text-5xl font-black text-red-600 tracking-widest uppercase drop-shadow-lg">
-                ALPHA
-              </div>
-              <div className="mt-2 text-xl font-bold text-red-700 tracking-wider">
-                BETA LAUNCH {formatBetaLaunchDate(BETA_LAUNCH_DATE)}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+    <p className="border-b-2 border-dashed border-red-600 bg-jk-linen px-4 py-1 text-center font-ui text-xs font-bold uppercase tracking-wider text-red-700 sm:text-sm">
+      <span className="font-black">ALPHA</span>
+      {' - '}
+      <span>BETA LAUNCH {formatBetaLaunchDate(BETA_LAUNCH_DATE)}</span>
+    </p>
   );
 }

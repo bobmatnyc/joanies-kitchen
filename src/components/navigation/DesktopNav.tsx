@@ -17,7 +17,9 @@ export function DesktopNav() {
       {PRIMARY_NAV_ITEMS.map((item) => (
         <NavLink key={item.href} href={item.href} icon={item.icon} label={item.label} />
       ))}
-      <AuthButtons />
+      <div className="on-olive flex items-center">
+        <AuthButtons />
+      </div>
     </div>
   );
 }

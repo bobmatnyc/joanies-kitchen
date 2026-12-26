@@ -188,7 +188,7 @@ function SubstitutionCard({
               <div className="mb-2">
                 <div className="flex items-start gap-1.5 text-xs">
                   <Info className="h-3.5 w-3.5 text-blue-600 shrink-0 mt-0.5" />
-                  <p className="text-gray-700 leading-relaxed">{sub.reason}</p>
+                  <p className="min-w-0 break-words text-gray-700 leading-relaxed">{sub.reason}</p>
                 </div>
               </div>
 
