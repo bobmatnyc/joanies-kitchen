@@ -39,9 +39,11 @@ vi.mock('@/lib/db', () => ({
     return state.db;
   },
 }));
+vi.mock('@/lib/rate-limit/member-limits', () => import('@/lib/rate-limit/__tests__/allow-all'));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 
 import { markItemAsUsed, markRecipeIngredientsAsUsed } from '@/app/actions/inventory';
+import { users } from '@/lib/db/auth-schema';
 import { inventoryItems, inventoryUsageLog } from '@/lib/db/inventory-schema';
 import * as schema from '@/lib/db/schema';
 import { userProfiles } from '@/lib/db/user-discovery-schema';
@@ -79,8 +81,15 @@ async function snapshot() {
 
 beforeAll(async () => {
   const built = await createVisibilityDb(
-    [schema.recipes, schema.recipeIngredients, inventoryItems, inventoryUsageLog, userProfiles],
-    { ...schema, inventoryItems, inventoryUsageLog, userProfiles },
+    [
+      schema.recipes,
+      schema.recipeIngredients,
+      inventoryItems,
+      inventoryUsageLog,
+      userProfiles,
+      users,
+    ],
+    { ...schema, inventoryItems, inventoryUsageLog, userProfiles, users },
     { constraints: true }
   );
   client = built.client;

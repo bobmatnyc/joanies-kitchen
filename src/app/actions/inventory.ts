@@ -16,16 +16,18 @@ import {
   type InventoryItem,
   type InventoryStatus,
   inventoryItems,
-  inventoryUsageLog,
   type NewInventoryItem,
-  type NewInventoryUsageLog,
-  type NewWasteTracking,
   type StorageLocation,
   type UsageAction,
   type WasteOutcome,
-  wasteTracking,
 } from '@/lib/db/inventory-schema';
 import { recipeIngredients, recipes } from '@/lib/db/schema';
+import {
+  CLOSED_STATUSES,
+  ITEM_ALREADY_RECORDED,
+  recordThrownAway,
+  recordUsed,
+} from '@/lib/inventory/record-outcome';
 import { publicOrOwnRecipe, publicOrOwnRecipeOf } from '@/lib/recipe-public';
 import { findViewableRecipe, getRecipeViewer } from '@/lib/recipe-visibility';
 import { getSessionUserId } from '@/lib/session-user';
@@ -54,7 +56,8 @@ const addInventoryItemSchema = z.object({
  */
 const updateInventoryItemSchema = z.object({
   storage_location: z.enum(['fridge', 'freezer', 'pantry', 'other']).optional(),
-  status: z.enum(['fresh', 'use_soon', 'expiring', 'expired', 'used', 'wasted']).optional(),
+  // Used and wasted are set only by the two "mark as" actions, which also count the item.
+  status: z.enum(['fresh', 'use_soon', 'expiring', 'expired']).optional(),
   quantity: z.number().positive('Quantity must be positive').optional(),
   unit: z.string().min(1).max(50).optional(),
   expiry_date: z.date().optional().nullable(),
@@ -88,6 +91,13 @@ const markAsWastedSchema = z.object({
   weight_oz: z.number().min(0).optional().nullable(),
   notes: z.string().optional().nullable(),
 });
+
+/** Drops the cached list, so an item that was just recorded is not offered again. */
+function inventoryChanged(userId: string) {
+  invalidateUserInventory(userId);
+  revalidatePath('/inventory');
+  revalidatePath('/inventory/waste');
+}
 
 // ============================================================================
 // 1. CRUD OPERATIONS
@@ -220,8 +230,17 @@ export async function updateInventoryItem(
     const result = await db
       .update(inventoryItems)
       .set(updateData)
-      .where(and(eq(inventoryItems.id, id), eq(inventoryItems.user_id, userId)))
+      .where(
+        and(
+          eq(inventoryItems.id, id),
+          eq(inventoryItems.user_id, userId),
+          // A reopened item could be counted a second time.
+          validatedUpdates.status ? notInArray(inventoryItems.status, CLOSED_STATUSES) : undefined
+        )
+      )
       .returning();
+
+    if (!result[0]) return { success: false, error: ITEM_ALREADY_RECORDED };
 
     // Invalidate inventory cache
     invalidateUserInventory(userId);
@@ -274,10 +293,7 @@ export async function deleteInventoryItem(id: string) {
       .where(and(eq(inventoryItems.id, id), eq(inventoryItems.user_id, userId)))
       .returning();
 
-    // Invalidate inventory cache
-    invalidateUserInventory(userId);
-
-    revalidatePath('/inventory');
+    inventoryChanged(userId);
     return { success: true, data: result[0] };
   } catch (error) {
     console.error('Failed to delete inventory item:', error);
@@ -604,7 +620,7 @@ export async function matchRecipesToInventory(options?: {
 
 /**
  * Mark an inventory item as used
- * Creates usage log entry and updates item status
+ * Creates usage log entry and updates item status, both or neither (`recordUsed`)
  *
  * @param itemId - Inventory item ID
  * @param quantityUsed - Amount used
@@ -635,21 +651,6 @@ export async function markItemAsUsed(
       notes,
     });
 
-    // Get inventory item with ownership check
-    const item = await db
-      .select()
-      .from(inventoryItems)
-      .where(and(eq(inventoryItems.id, itemId), eq(inventoryItems.user_id, userId)))
-      .limit(1);
-
-    if (item.length === 0) {
-      return { success: false, error: 'Inventory item not found' };
-    }
-
-    const inventoryItem = item[0];
-    const currentQuantity = parseFloat(inventoryItem.quantity);
-    const usedQuantity = validatedData.quantity_used;
-
     // #143: validate the recipe exists AND the caller may view it. A private,
     // rejected or soft-deleted recipe gets the same answer as a missing one, so
     // the call neither confirms it exists nor logs a usage row pointing at it.
@@ -661,45 +662,18 @@ export async function markItemAsUsed(
       }
     }
 
-    // Create usage log entry
-    const usageLogEntry: NewInventoryUsageLog = {
-      inventory_item_id: itemId,
-      recipe_id: validatedData.recipe_id || null,
+    // The item check, the log row and the new quantity are one statement.
+    const result = await recordUsed({
+      itemId,
+      userId,
+      quantity: validatedData.quantity_used,
       action: validatedData.action,
-      quantity_used: usedQuantity.toString(),
-      unit: inventoryItem.unit,
-      notes: validatedData.notes || null,
-      used_at: new Date(),
-    };
+      recipeId: validatedData.recipe_id,
+      notes: validatedData.notes,
+    });
 
-    await db.insert(inventoryUsageLog).values(usageLogEntry);
-
-    // Update inventory item quantity
-    const newQuantity = currentQuantity - usedQuantity;
-
-    if (newQuantity <= 0) {
-      // Item fully used - mark as used
-      await db
-        .update(inventoryItems)
-        .set({
-          quantity: '0',
-          status: 'used',
-          updated_at: new Date(),
-        })
-        .where(eq(inventoryItems.id, itemId));
-    } else {
-      // Partial usage - update quantity
-      await db
-        .update(inventoryItems)
-        .set({
-          quantity: newQuantity.toString(),
-          updated_at: new Date(),
-        })
-        .where(eq(inventoryItems.id, itemId));
-    }
-
-    revalidatePath('/inventory');
-    return { success: true, data: { remaining_quantity: newQuantity } };
+    inventoryChanged(userId);
+    return result;
   } catch (error) {
     if (error instanceof z.ZodError) {
       return {
@@ -714,7 +688,7 @@ export async function markItemAsUsed(
 
 /**
  * Mark an inventory item as wasted
- * Creates waste tracking entry and updates item status
+ * Creates waste tracking entry and updates item status, both or neither (`recordThrownAway`)
  *
  * @param itemId - Inventory item ID
  * @param reason - Waste outcome reason
@@ -745,55 +719,17 @@ export async function markItemAsWasted(
       notes,
     });
 
-    // Get inventory item with ownership check
-    const item = await db
-      .select()
-      .from(inventoryItems)
-      .where(and(eq(inventoryItems.id, itemId), eq(inventoryItems.user_id, userId)))
-      .limit(1);
-
-    if (item.length === 0) {
-      return { success: false, error: 'Inventory item not found' };
-    }
-
-    const inventoryItem = item[0];
-
-    // Calculate days owned
-    const daysOwned = Math.floor(
-      (Date.now() - inventoryItem.acquisition_date.getTime()) / (1000 * 60 * 60 * 24)
-    );
-
-    // Use item's cost if not provided
-    const wasteCost =
-      validatedData.cost_usd ??
-      (inventoryItem.cost_usd ? parseFloat(inventoryItem.cost_usd) : null);
-
-    // Create waste tracking entry
-    const wasteEntry: NewWasteTracking = {
-      user_id: userId,
-      ingredient_id: inventoryItem.ingredient_id,
-      inventory_item_id: itemId,
+    const result = await recordThrownAway({
+      itemId,
+      userId,
       outcome: validatedData.outcome,
-      cost_usd: wasteCost?.toString() || null,
-      weight_oz: validatedData.weight_oz?.toString() || null,
-      days_owned: daysOwned,
-      notes: validatedData.notes || null,
-      wasted_at: new Date(),
-    };
+      costUsd: validatedData.cost_usd,
+      weightOz: validatedData.weight_oz,
+      notes: validatedData.notes,
+    });
 
-    await db.insert(wasteTracking).values(wasteEntry);
-
-    // Update inventory item status
-    await db
-      .update(inventoryItems)
-      .set({
-        status: 'wasted',
-        updated_at: new Date(),
-      })
-      .where(eq(inventoryItems.id, itemId));
-
-    revalidatePath('/inventory');
-    return { success: true, data: { days_owned: daysOwned } };
+    inventoryChanged(userId);
+    return result;
   } catch (error) {
     if (error instanceof z.ZodError) {
       return {

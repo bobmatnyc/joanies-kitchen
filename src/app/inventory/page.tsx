@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { Suspense } from 'react';
 import { AddInventoryItemForm } from '@/components/inventory/AddInventoryItemForm';
 import { ExpiringItemsAlert } from '@/components/inventory/ExpiringItemsAlert';
@@ -28,6 +29,9 @@ export default function InventoryPage() {
             Track what's in your fridge, freezer, and pantry. Get recipe suggestions before food
             goes to waste.
           </p>
+          <Link href="/inventory/waste" className="inline-block mt-3 underline">
+            See what you used and threw away
+          </Link>
         </div>
 
         {/* Expiring Items Alert */}

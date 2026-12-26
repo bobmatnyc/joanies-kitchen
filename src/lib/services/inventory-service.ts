@@ -6,16 +6,11 @@ import {
   type InventoryItem,
   type InventoryStatus,
   inventoryItems,
-  inventoryUsageLog,
   type NewInventoryItem,
-  type NewInventoryUsageLog,
-  type NewWasteTracking,
   type StorageLocation,
-  type UsageAction,
-  type WasteOutcome,
-  wasteTracking,
 } from '@/lib/db/inventory-schema';
 import { recipeIngredients, recipes } from '@/lib/db/schema';
+import { CLOSED_STATUSES } from '@/lib/inventory/record-outcome';
 import { publicOrOwnRecipeOf } from '@/lib/recipe-public';
 
 /**
@@ -24,8 +19,8 @@ import { publicOrOwnRecipeOf } from '@/lib/recipe-public';
  * Responsibilities:
  * - CRUD operations for inventory items
  * - Recipe matching based on available inventory
- * - Usage tracking and waste analysis
  *
+ * Used and thrown-away items: `src/lib/inventory/record-outcome.ts`.
  * Note: This service is stateless. Caller must provide userId.
  */
 export class InventoryService {
@@ -158,7 +153,8 @@ export class InventoryService {
   }
 
   /**
-   * Update an inventory item
+   * Update an inventory item. Null when there is no such item, or when `updates`
+   * sets the status of an item already recorded as used or wasted.
    */
   async update(id: string, updates: Partial<InventoryItem>): Promise<InventoryItem | null> {
     const [updatedItem] = await db
@@ -167,7 +163,12 @@ export class InventoryService {
         ...updates,
         updated_at: new Date(),
       })
-      .where(eq(inventoryItems.id, id))
+      .where(
+        and(
+          eq(inventoryItems.id, id),
+          updates.status ? notInArray(inventoryItems.status, CLOSED_STATUSES) : undefined
+        )
+      )
       .returning();
 
     return updatedItem || null;
@@ -180,123 +181,6 @@ export class InventoryService {
     const result = await db.delete(inventoryItems).where(eq(inventoryItems.id, id)).returning();
 
     return result.length > 0;
-  }
-
-  /**
-   * Mark an item as used
-   */
-  async markAsUsed(
-    itemId: string,
-    quantityUsed: number,
-    action: UsageAction = 'cooked',
-    recipeId?: string,
-    notes?: string
-  ): Promise<{ remainingQuantity: number }> {
-    // Get inventory item
-    const [item] = await db
-      .select()
-      .from(inventoryItems)
-      .where(eq(inventoryItems.id, itemId))
-      .limit(1);
-
-    if (!item) {
-      throw new Error('Inventory item not found');
-    }
-
-    const currentQuantity = parseFloat(item.quantity);
-    const newQuantity = currentQuantity - quantityUsed;
-
-    // Create usage log entry
-    const usageLogEntry: NewInventoryUsageLog = {
-      inventory_item_id: itemId,
-      recipe_id: recipeId || null,
-      action,
-      quantity_used: quantityUsed.toString(),
-      unit: item.unit,
-      notes: notes || null,
-      used_at: new Date(),
-    };
-
-    await db.insert(inventoryUsageLog).values(usageLogEntry);
-
-    // Update inventory item
-    if (newQuantity <= 0) {
-      await db
-        .update(inventoryItems)
-        .set({
-          quantity: '0',
-          status: 'used',
-          updated_at: new Date(),
-        })
-        .where(eq(inventoryItems.id, itemId));
-    } else {
-      await db
-        .update(inventoryItems)
-        .set({
-          quantity: newQuantity.toString(),
-          updated_at: new Date(),
-        })
-        .where(eq(inventoryItems.id, itemId));
-    }
-
-    return { remainingQuantity: newQuantity };
-  }
-
-  /**
-   * Mark an item as wasted
-   */
-  async markAsWasted(
-    itemId: string,
-    outcome: WasteOutcome,
-    options?: {
-      notes?: string;
-      costUsd?: number;
-      weightOz?: number;
-    }
-  ): Promise<{ daysOwned: number }> {
-    const [item] = await db
-      .select()
-      .from(inventoryItems)
-      .where(eq(inventoryItems.id, itemId))
-      .limit(1);
-
-    if (!item) {
-      throw new Error('Inventory item not found');
-    }
-
-    // Calculate days owned
-    const daysOwned = Math.floor(
-      (Date.now() - item.acquisition_date.getTime()) / (1000 * 60 * 60 * 24)
-    );
-
-    // Use item's cost if not provided
-    const wasteCost = options?.costUsd ?? (item.cost_usd ? parseFloat(item.cost_usd) : null);
-
-    // Create waste tracking entry
-    const wasteEntry: NewWasteTracking = {
-      user_id: item.user_id,
-      ingredient_id: item.ingredient_id,
-      inventory_item_id: itemId,
-      outcome,
-      cost_usd: wasteCost?.toString() || null,
-      weight_oz: options?.weightOz?.toString() || null,
-      days_owned: daysOwned,
-      notes: options?.notes || null,
-      wasted_at: new Date(),
-    };
-
-    await db.insert(wasteTracking).values(wasteEntry);
-
-    // Update inventory item status
-    await db
-      .update(inventoryItems)
-      .set({
-        status: 'wasted',
-        updated_at: new Date(),
-      })
-      .where(eq(inventoryItems.id, itemId));
-
-    return { daysOwned };
   }
 
   /**
