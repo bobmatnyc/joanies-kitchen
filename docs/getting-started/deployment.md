@@ -29,7 +29,7 @@ Complete guide for deploying Joanie's Kitchen to production on Vercel.
 
 - [ ] Neon PostgreSQL project created
 - [ ] pgvector extension enabled: `CREATE EXTENSION IF NOT EXISTS vector;`
-- [ ] Database migrations applied
+- [ ] Database migrations applied before the production build; the build stops when `user_suspensions` is missing
 - [ ] Database connection tested
 - [ ] Connection pooling enabled
 - [ ] SSL mode configured (`?sslmode=require`)
@@ -173,7 +173,7 @@ Run Lighthouse audit (Chrome DevTools):
 ### If Critical Bug Found
 
 1. Identify the issue
-2. Rollback to previous deployment in Vercel
+2. Rollback to previous deployment in Vercel. For a deployment from before migration `0011`, first do the steps in `drizzle/README.md`
 3. Fix bug in development
 4. Test thoroughly locally
 5. Redeploy after verification
