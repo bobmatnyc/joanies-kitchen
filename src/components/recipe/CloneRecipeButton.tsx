@@ -21,7 +21,8 @@ interface CloneRecipeButtonProps {
   recipeId: string;
   recipeName: string;
   currentUserId?: string;
-  recipeOwnerId: string;
+  /** Set only when the viewer may see it (owner or admin). */
+  recipeOwnerId?: string;
   variant?: 'default' | 'outline' | 'ghost';
   size?: 'default' | 'sm' | 'lg' | 'icon';
   showIcon?: boolean;
@@ -42,7 +43,7 @@ export function CloneRecipeButton({
   const [isCloning, setIsCloning] = useState(false);
 
   // Don't show clone button for own recipes
-  if (currentUserId === recipeOwnerId) {
+  if (currentUserId && currentUserId === recipeOwnerId) {
     return null;
   }
 

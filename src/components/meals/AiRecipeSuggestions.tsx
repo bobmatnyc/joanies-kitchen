@@ -8,8 +8,8 @@ import { type RecipeWithSimilarity, semanticSearchRecipes } from '@/app/actions/
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import type { Recipe } from '@/lib/db/schema';
 import { deduplicateAcrossCourses } from '@/lib/meals/recipe-classification';
+import type { PublicRecipe as Recipe } from '@/lib/recipe-public-shape';
 import { resolveRecipeImage } from '@/lib/utils/recipe-image';
 
 interface CourseSuggestions {

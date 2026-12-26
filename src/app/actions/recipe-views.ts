@@ -2,8 +2,9 @@
 
 import { and, desc, eq, gte, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
-import { type Recipe, recipes } from '@/lib/db/schema';
+import { recipes } from '@/lib/db/schema';
 import { recipeViews } from '@/lib/db/user-discovery-schema';
+import { type PublicRecipe, toPublicRecipe } from '@/lib/recipe-public-shape';
 import {
   findViewableRecipe,
   getRecipeViewer,
@@ -89,7 +90,7 @@ export async function trackRecipeView(recipeId: string): Promise<void> {
  * Get user's recently viewed recipes
  * Only works for authenticated users
  */
-export async function getRecentlyViewedRecipes(limit: number = 10): Promise<Recipe[]> {
+export async function getRecentlyViewedRecipes(limit: number = 10): Promise<PublicRecipe[]> {
   try {
     const userId = await getSessionUserId();
 
@@ -117,10 +118,10 @@ export async function getRecentlyViewedRecipes(limit: number = 10): Promise<Reci
       .limit(limit * 2); // Get extra to handle duplicates
 
     // Remove duplicates (keep most recent view of each recipe)
-    const uniqueRecipes = new Map<string, Recipe>();
+    const uniqueRecipes = new Map<string, PublicRecipe>();
     for (const view of recentViews) {
       if (!uniqueRecipes.has(view.recipe.id)) {
-        uniqueRecipes.set(view.recipe.id, view.recipe);
+        uniqueRecipes.set(view.recipe.id, toPublicRecipe(view.recipe));
       }
       if (uniqueRecipes.size >= limit) {
         break;
@@ -214,7 +215,7 @@ export async function getRecipeViewStats(recipeId: string): Promise<{
 export async function getUserViewHistory(
   limit: number = 20,
   offset: number = 0
-): Promise<{ recipes: Recipe[]; total: number }> {
+): Promise<{ recipes: PublicRecipe[]; total: number }> {
   try {
     const userId = await getSessionUserId();
 
@@ -253,7 +254,7 @@ export async function getUserViewHistory(
       .offset(offset);
 
     return {
-      recipes: viewHistory.map((v) => v.recipe),
+      recipes: viewHistory.map((v) => toPublicRecipe(v.recipe)),
       total,
     };
   } catch (error) {

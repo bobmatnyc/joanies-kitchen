@@ -10,7 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import type { Recipe } from '@/lib/db/schema';
+import type { PublicRecipe as Recipe } from '@/lib/recipe-public-shape';
 import { parseRecipeTags } from '@/lib/utils/recipe-image';
 import { RecipeCard } from './RecipeCard';
 

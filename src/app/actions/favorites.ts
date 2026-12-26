@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import * as core from '@/lib/favorites';
+import { toPublicRecipe } from '@/lib/recipe-public-shape';
 import { findViewableRecipe, getRecipeViewer } from '@/lib/recipe-visibility';
 import { getSessionUser, getSessionUserId } from '@/lib/session-user';
 import { isUniqueViolation, toErrorMessage } from '@/lib/utils/error-handling';
@@ -155,7 +156,7 @@ export async function getUserFavorites(targetUserId?: string) {
     const userFavorites = await core.listFavorites(userId, await getRecipeViewer());
 
     return userFavorites.map((f) => ({
-      ...f.recipe,
+      ...toPublicRecipe(f.recipe),
       favoritedAt: f.favoritedAt,
     }));
   } catch (error) {

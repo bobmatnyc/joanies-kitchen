@@ -5,12 +5,12 @@
  * Exported separately to avoid "use server" conflicts with client components
  */
 
-import type { Recipe } from '@/lib/db/schema';
+import type { PublicRecipe } from '@/lib/recipe-public-shape';
 
 /**
  * Recipe with ingredient match information
  */
-export interface RecipeWithMatch extends Recipe {
+export interface RecipeWithMatch extends PublicRecipe {
   matchedIngredients: string[];
   totalIngredients: number;
   matchPercentage: number;

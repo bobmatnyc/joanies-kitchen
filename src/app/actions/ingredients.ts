@@ -10,7 +10,9 @@ import {
   recipeIngredients,
 } from '@/lib/db/ingredients-schema';
 import { joanieComments, recipes } from '@/lib/db/schema';
+import { toPublicRecipe } from '@/lib/recipe-public-shape';
 import { getRecipeViewer, recipeVisibilityCondition } from '@/lib/recipe-visibility';
+import { boundedListLimit, boundedOffset } from '@/lib/search/result-limits';
 import { toErrorMessage } from '@/lib/utils/error-handling';
 
 /**
@@ -231,7 +233,9 @@ export async function getRecipesUsingIngredient(
   } = {}
 ): Promise<RecipesUsingIngredientResult> {
   try {
-    const { limit = 50, offset = 0, sortBy = 'popular' } = options;
+    const { sortBy = 'popular' } = options;
+    const limit = boundedListLimit(options.limit, 50);
+    const offset = boundedOffset(options.offset);
 
     // Get recipe IDs using this ingredient
     const recipeLinks = await db
@@ -286,7 +290,7 @@ export async function getRecipesUsingIngredient(
 
     return {
       success: true,
-      recipes: recipesList,
+      recipes: recipesList.map(toPublicRecipe),
       totalCount: countResult.count,
     };
   } catch (error: unknown) {

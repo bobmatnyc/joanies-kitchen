@@ -17,11 +17,20 @@ import {
   type RecipeIngredientWithDetails,
   recipeIngredients,
 } from '@/lib/db/ingredients-schema';
-import { type Recipe, recipes } from '@/lib/db/schema';
+import { recipes } from '@/lib/db/schema';
 import { applyConsolidation, getVariantsForCanonical } from '@/lib/ingredients/consolidation-map';
 import { rankAndDedupeSuggestions } from '@/lib/ingredients/suggestion-ranking';
 import { isPublicRecipe, publicRecipe, systemRecipe } from '@/lib/recipe-public';
+import { RECIPE_SHAPE_VERSION, toPublicRecipe } from '@/lib/recipe-public-shape';
 import { type RecipeWithSimilarity, rankRecipes } from '@/lib/search';
+import {
+  boundedListLimit,
+  boundedOffset,
+  boundedSearchLimit,
+  DEFAULT_SEARCH_RESULTS,
+  MAX_SEARCH_OFFSET,
+  MAX_SEARCH_RESULTS,
+} from '@/lib/search/result-limits';
 import { getSessionUserId } from '@/lib/session-user';
 import { toErrorMessage } from '@/lib/utils/error-handling';
 import type {
@@ -49,8 +58,8 @@ const SearchOptionsSchema = z.object({
   difficulty: z.enum(['easy', 'medium', 'hard']).optional(),
   dietaryRestrictions: z.array(z.string()).optional(),
   minMatchPercentage: z.number().min(0).max(100).default(0),
-  limit: z.number().min(1).max(100).default(20),
-  offset: z.number().min(0).default(0),
+  limit: z.number().min(1).max(MAX_SEARCH_RESULTS).default(DEFAULT_SEARCH_RESULTS),
+  offset: z.number().min(0).max(MAX_SEARCH_OFFSET).default(0),
   includePrivate: z.boolean().default(false),
   /** Ranking mode to use (default: 'balanced') */
   rankingMode: z
@@ -171,13 +180,19 @@ export async function searchRecipesByIngredients(
       };
     }
 
-    const validatedOptions = SearchOptionsSchema.parse(options);
+    // Bounded before the schema, so an out-of-range value is adjusted, not refused.
+    const validatedOptions = SearchOptionsSchema.parse({
+      ...options,
+      limit: boundedSearchLimit(options?.limit),
+      offset: boundedOffset(options?.offset),
+    });
     const userId = await getSessionUserId();
 
     // Generate cache key
     const cacheKey = generateIngredientSearchKey(validIngredients, {
       ...validatedOptions,
       userId: userId || 'anonymous',
+      shape: RECIPE_SHAPE_VERSION,
     });
 
     // Check cache - significantly reduces database load for repeated searches
@@ -415,15 +430,12 @@ export async function searchRecipesByIngredients(
     const sortedRecipes: RecipeWithMatch[] = rankedRecipes.map((r) => {
       // Find the original recipe with match data
       const originalRecipe = recipesWithSimilarity.find((orig) => orig.id === r.id);
-      const { scoreComponents, similarity, rankingScore, ...recipeData } = r;
-      // Cast to Recipe type to satisfy RecipeWithMatch
-      const recipe = recipeData as unknown as Recipe;
       return {
-        ...recipe,
+        ...toPublicRecipe(r),
         matchedIngredients: originalRecipe?.matchedIngredients || [],
         totalIngredients: originalRecipe?.totalIngredients || 0,
         matchPercentage: originalRecipe?.matchPercentage || 0,
-        rankingScore: rankingScore * 100, // Scale to 0-100 for consistency
+        rankingScore: r.rankingScore * 100, // Scale to 0-100 for consistency
       };
     });
 
@@ -844,7 +856,7 @@ export async function getPopularIngredients(
   category?: string
 ): Promise<PopularIngredientsResult> {
   try {
-    const validLimit = Math.min(Math.max(limit, 1), 100);
+    const validLimit = boundedListLimit(limit, 20);
 
     // Generate cache key
     const cacheKey = generatePopularIngredientsKey(category, validLimit);

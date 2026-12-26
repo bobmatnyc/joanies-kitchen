@@ -27,36 +27,6 @@ export async function classifyRecipe(recipeId: string): Promise<{
 }
 
 /**
- * Gets instruction metadata for a recipe
- */
-export async function getInstructionMetadata(recipeId: string): Promise<{
-  success: boolean;
-  metadata?: InstructionMetadata[];
-  error?: string;
-}> {
-  try {
-    const recipe = await db.query.recipes.findFirst({
-      where: eq(recipes.id, recipeId),
-    });
-
-    if (!recipe) {
-      return { success: false, error: 'Recipe not found' };
-    }
-
-    if (!recipe.instruction_metadata) {
-      return { success: false, error: 'Recipe not classified yet' };
-    }
-
-    const metadata = JSON.parse(recipe.instruction_metadata) as InstructionMetadata[];
-
-    return { success: true, metadata };
-  } catch (error) {
-    console.error('Failed to get instruction metadata:', error);
-    return { success: false, error: 'Failed to retrieve metadata' };
-  }
-}
-
-/**
  * Checks if a recipe has been classified
  */
 export async function isRecipeClassified(recipeId: string): Promise<{

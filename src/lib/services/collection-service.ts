@@ -13,6 +13,7 @@ import {
   type NewCollection,
   userProfiles,
 } from '@/lib/db/user-discovery-schema';
+import { type PublicRecipe, toPublicRecipe } from '@/lib/recipe-public-shape';
 import { lockRecipeForRating } from '@/lib/recipe-rating-aggregates';
 import {
   ANONYMOUS_VIEWER,
@@ -272,7 +273,7 @@ export class CollectionService {
   async getRecipes(
     collectionId: string,
     viewer: RecipeViewer = ANONYMOUS_VIEWER
-  ): Promise<(typeof recipes.$inferSelect)[]> {
+  ): Promise<PublicRecipe[]> {
     const collectionRecipesList = await db
       .select({
         recipe: recipes,
@@ -288,7 +289,7 @@ export class CollectionService {
       )
       .orderBy(collectionRecipes.position);
 
-    return collectionRecipesList.map((cr) => cr.recipe);
+    return collectionRecipesList.map((cr) => toPublicRecipe(cr.recipe));
   }
 
   /**

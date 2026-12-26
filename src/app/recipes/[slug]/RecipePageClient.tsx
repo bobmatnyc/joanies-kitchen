@@ -29,7 +29,7 @@ import { exportRecipeAsMarkdown, exportRecipeAsPDF } from '@/app/actions/recipe-
 import { getRecipeSourceContext } from '@/app/actions/recipe-source';
 import { getRecipeViewCount, trackRecipeView } from '@/app/actions/recipe-views';
 import { deleteRecipe, getRecipe } from '@/app/actions/recipes';
-import { getProfileByUserId } from '@/app/actions/user-profiles';
+import { getRecipeAuthor } from '@/app/actions/user-profiles';
 import NotFound from '@/app/not-found';
 import { AdminContentActions } from '@/components/admin/AdminContentActions';
 import { AdminEditModeProvider } from '@/components/admin/AdminEditMode';
@@ -212,7 +212,7 @@ export default function RecipePageClient({ params, similarRecipes }: RecipePageP
 
       // NON-BLOCKING: Fetch author profile (with timeout)
       Promise.race([
-        getProfileByUserId(result.data.user_id),
+        getRecipeAuthor(result.data.id),
         new Promise((_, reject) => setTimeout(() => reject(new Error('Profile timeout')), 2000)),
       ])
         .then((profile) => {

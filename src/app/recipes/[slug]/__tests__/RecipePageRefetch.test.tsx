@@ -52,7 +52,7 @@ vi.mock('@/app/actions/recipe-views', () => ({
   getRecipeViewCount: vi.fn(async () => 0),
   trackRecipeView,
 }));
-vi.mock('@/app/actions/user-profiles', () => ({ getProfileByUserId: vi.fn(async () => null) }));
+vi.mock('@/app/actions/user-profiles', () => ({ getRecipeAuthor: vi.fn(async () => null) }));
 // Page sections unrelated to the hero image.
 // A marker for the admin-only actions; the sign-out test asserts it disappears.
 vi.mock('@/components/admin/AdminContentActions', () => ({

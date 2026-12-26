@@ -23,6 +23,7 @@ import type { RouteContext } from '@/lib/api-auth/types';
 import { db } from '@/lib/db';
 import { findSimilarRecipes, getRecipeEmbedding } from '@/lib/db/embeddings';
 import { recipes } from '@/lib/db/schema';
+import { toPublicRecipe } from '@/lib/recipe-public-shape';
 import { apiRecipeRedirect } from '@/lib/recipe-redirects';
 import { getRecipeViewer, recipeVisibilityCondition } from '@/lib/recipe-visibility';
 import { similarRecipesQuerySchema } from '@/lib/validations/recipe-api';
@@ -114,7 +115,10 @@ export const GET = requireScopes(
         .where(and(inArray(recipes.id, similarRecipeIds), isNull(recipes.deleted_at), visibility));
       const similarity = new Map(similarResults.map((r) => [r.recipe_id, Number(r.similarity)]));
       const filteredSimilarRecipes = rows
-        .map((recipe) => ({ ...recipe, similarity: similarity.get(recipe.id) ?? 0 }))
+        .map((recipe) => ({
+          ...toPublicRecipe(recipe),
+          similarity: similarity.get(recipe.id) ?? 0,
+        }))
         .sort((a, b) => b.similarity - a.similarity);
 
       return apiSuccess({

@@ -39,6 +39,7 @@ import {
   validateInput,
 } from '@/lib/meals/validation';
 import { paidCallRefusal, rateLimitRefusal } from '@/lib/rate-limit/refusal';
+import { toPublicRecipe } from '@/lib/recipe-public-shape';
 import {
   canViewRecipe,
   findViewableRecipe,
@@ -314,7 +315,10 @@ export async function getMealById(id: unknown) {
 
     const mealWithRecipes = {
       ...meal,
-      recipes: mealRecipesList,
+      recipes: mealRecipesList.map(({ mealRecipe, recipe }) => ({
+        mealRecipe,
+        recipe: toPublicRecipe(recipe),
+      })),
     };
 
     return { success: true, data: mealWithRecipes };
@@ -372,7 +376,10 @@ export async function getMealBySlug(slug: string) {
 
     const mealWithRecipes = {
       ...meal,
-      recipes: mealRecipesList,
+      recipes: mealRecipesList.map(({ mealRecipe, recipe }) => ({
+        mealRecipe,
+        recipe: toPublicRecipe(recipe),
+      })),
     };
 
     return { success: true, data: mealWithRecipes };

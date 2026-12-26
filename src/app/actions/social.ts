@@ -12,6 +12,7 @@ import { unhideCommentResolvingReports } from '@/lib/comment-moderation';
 import { db } from '@/lib/db';
 import { recipeComments, recipeForks, recipes } from '@/lib/db/schema';
 import { userProfiles } from '@/lib/db/user-discovery-schema';
+import { type PublicRecipe, toPublicRecipe } from '@/lib/recipe-public-shape';
 import { canViewRecipe, getRecipeViewer } from '@/lib/recipe-visibility';
 import { forkRecipeUnlessPendingDeletion } from '@/lib/services/social-service';
 import { getSessionUserId } from '@/lib/session-user';
@@ -113,9 +114,7 @@ export async function getRecipeForkCount(recipeId: string): Promise<DataResult<n
  */
 export async function getOriginalRecipe(
   forkedRecipeId: string
-): Promise<
-  DataResult<{ originalRecipe: typeof recipes.$inferSelect; forkedAt: Date | null } | null>
-> {
+): Promise<DataResult<{ originalRecipe: PublicRecipe; forkedAt: Date | null } | null>> {
   try {
     const forkInfo = await db
       .select({
@@ -149,7 +148,7 @@ export async function getOriginalRecipe(
 
     return {
       success: true,
-      data: forkInfo[0],
+      data: { ...forkInfo[0], originalRecipe: toPublicRecipe(forkInfo[0].originalRecipe) },
     };
   } catch (error) {
     console.error('[getOriginalRecipe] Error:', error);

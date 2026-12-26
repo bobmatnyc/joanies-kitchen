@@ -11,17 +11,30 @@ import {
 import { isPaidCallBlocked } from '@/lib/costs';
 import { db } from '@/lib/db';
 import { findSimilarRecipes, getRecipeEmbedding } from '@/lib/db/embeddings';
-import { type Recipe, recipes } from '@/lib/db/schema';
+import { recipes } from '@/lib/db/schema';
 import { enforceRateLimit, type RateLimitBucket } from '@/lib/rate-limit';
 import { publicRecipe, systemRecipe } from '@/lib/recipe-public';
+import { type PublicRecipe, RECIPE_SHAPE_VERSION, toPublicRecipe } from '@/lib/recipe-public-shape';
 import {
   canViewRecipe,
   getRecipeViewer,
   recipeViewerScope,
   recipeVisibilityCondition,
 } from '@/lib/recipe-visibility';
-import { type RankingMode, rankRecipes } from '@/lib/search';
+import {
+  type RankedRecipe,
+  type RankingMode,
+  rankRecipes,
+  type ScoreComponents,
+} from '@/lib/search';
 import { rerankWithJina } from '@/lib/search/jina-rerank'; // #17: moved out for the 500-line cap
+import {
+  boundedInt,
+  boundedSearchLimit,
+  DEFAULT_SIMILAR_RESULTS,
+  DEFAULT_SUGGESTIONS,
+  MAX_SUGGESTIONS,
+} from '@/lib/search/result-limits';
 import {
   applySearchCutoff,
   RECIPE_SIMILAR_MIN_SIMILARITY,
@@ -52,10 +65,48 @@ export interface SearchOptions {
 }
 
 /**
- * Recipe with similarity score
+ * One search result: the public recipe shape plus its scores
  */
-export interface RecipeWithSimilarity extends Recipe {
+export interface RecipeWithSimilarity extends PublicRecipe {
   similarity: number;
+  rankingScore?: number;
+  scoreComponents?: ScoreComponents;
+}
+
+/** Every search response is built here, for every caller. */
+function toSearchResult(recipe: RankedRecipe): RecipeWithSimilarity {
+  return {
+    ...toPublicRecipe(recipe),
+    similarity: recipe.similarity,
+    rankingScore: recipe.rankingScore,
+    ...(recipe.scoreComponents && { scoreComponents: recipe.scoreComponents }),
+  };
+}
+
+/** Copies the known options and bounds the limit; callers can send any object. */
+function normalizeSearchOptions(options: SearchOptions | null | undefined) {
+  const given = options ?? {};
+  return {
+    limit: boundedSearchLimit(given.limit),
+    minSimilarity: Number.isFinite(given.minSimilarity) ? given.minSimilarity : undefined,
+    cuisine: given.cuisine,
+    difficulty: given.difficulty,
+    dietaryRestrictions: given.dietaryRestrictions,
+    includePrivate: given.includePrivate,
+    rankingMode: given.rankingMode,
+    includeScoreBreakdown: given.includeScoreBreakdown,
+  };
+}
+
+type NormalizedSearchOptions = ReturnType<typeof normalizeSearchOptions>;
+
+/** Separates callers and response shapes. */
+function searchCacheKey(query: string, options: NormalizedSearchOptions, userId: string | null) {
+  return generateSemanticSearchKey(query, {
+    ...options,
+    userId: userId || 'anonymous',
+    shape: RECIPE_SHAPE_VERSION,
+  });
 }
 
 /**
@@ -134,13 +185,13 @@ export async function semanticSearchRecipes(
   query: string,
   options: SearchOptions = {}
 ): Promise<SemanticSearchResult> {
-  return semanticSearchInternal(query, options, true);
+  return semanticSearchInternal(query, normalizeSearchOptions(options), true);
 }
 
 /** #17: `rateLimited=false` lets hybrid search count one call, not two. */
 async function semanticSearchInternal(
   query: string,
-  options: SearchOptions,
+  options: NormalizedSearchOptions,
   rateLimited: boolean
 ): Promise<SemanticSearchResult> {
   try {
@@ -155,16 +206,12 @@ async function semanticSearchInternal(
 
     const userId = await getSessionUserId();
 
-    // Default options
-    const limit = options.limit || 20;
+    const { limit } = options;
     // #96 D57: calibrated cutoff; `??` keeps an explicit 0.
     const minSimilarity = options.minSimilarity ?? SEARCH_MIN_SIMILARITY;
 
     // Generate cache key
-    const cacheKey = generateSemanticSearchKey(query, {
-      ...options,
-      userId: userId || 'anonymous',
-    });
+    const cacheKey = searchCacheKey(query, options, userId);
 
     // Check cache
     const cached = searchCaches.semantic.get<SemanticSearchResult>(cacheKey);
@@ -257,7 +304,7 @@ async function semanticSearchInternal(
     }
 
     // Map recipes to include similarity scores
-    const recipesWithSimilarity: RecipeWithSimilarity[] = results.map((recipe) => {
+    const recipesWithSimilarity = results.map((recipe) => {
       const embedding = similarEmbeddings.find((e) => e.recipe_id === recipe.id);
       return {
         ...recipe,
@@ -281,7 +328,7 @@ async function semanticSearchInternal(
     });
 
     // Apply limit after ranking
-    const finalRecipes = rankedRecipes.slice(0, limit);
+    const finalRecipes = rankedRecipes.slice(0, limit).map(toSearchResult);
 
     const result = {
       success: true,
@@ -315,8 +362,9 @@ async function semanticSearchInternal(
  */
 export async function findSimilarToRecipe(
   recipeId: string,
-  limit: number = 10
+  limit: number = DEFAULT_SIMILAR_RESULTS
 ): Promise<SemanticSearchResult> {
+  limit = boundedSearchLimit(limit, DEFAULT_SIMILAR_RESULTS);
   try {
     // #32: a private recipe is visible only to its owner or an admin.
     const viewer = await getRecipeViewer();
@@ -334,7 +382,7 @@ export async function findSimilarToRecipe(
     }
 
     // #32: results depend on the caller, so the cache key does too.
-    const cacheKey = `${generateSimilarRecipesKey(recipeId, limit)}:${recipeViewerScope(viewer)}`;
+    const cacheKey = `${generateSimilarRecipesKey(recipeId, limit)}:${RECIPE_SHAPE_VERSION}:${recipeViewerScope(viewer)}`;
 
     // Check cache
     const cached = searchCaches.similar.get<SemanticSearchResult>(cacheKey);
@@ -395,7 +443,7 @@ export async function findSimilarToRecipe(
       .from(recipes)
       .where(and(inArray(recipes.id, recipeIds), recipeVisibilityCondition(viewer)));
 
-    let recipesWithSimilarity: RecipeWithSimilarity[] = similarRecipes.map((r) => {
+    let recipesWithSimilarity = similarRecipes.map((r) => {
       const sim = similar.find((s) => s.recipe_id === r.id);
       return {
         ...r,
@@ -417,7 +465,7 @@ export async function findSimilarToRecipe(
       mode: 'semantic', // Prioritize similarity for similar recipe recommendations
     });
 
-    const finalRecipes = rankedRecipes.slice(0, limit);
+    const finalRecipes = rankedRecipes.slice(0, limit).map(toSearchResult);
 
     const result = {
       success: true,
@@ -451,7 +499,7 @@ export async function findSimilarToRecipe(
  */
 export async function hybridSearchRecipes(
   query: string,
-  options: SearchOptions = {}
+  requestedOptions: SearchOptions = {}
 ): Promise<SemanticSearchResult & { mergedCount?: number }> {
   try {
     if (!query || query.trim().length === 0) {
@@ -463,13 +511,11 @@ export async function hybridSearchRecipes(
     }
 
     const userId = await getSessionUserId();
-    const limit = options.limit || 20;
+    const options = normalizeSearchOptions(requestedOptions);
+    const { limit } = options;
 
     // Generate cache key (use semantic cache with 'hybrid' prefix)
-    const cacheKey = `hybrid:${generateSemanticSearchKey(query, {
-      ...options,
-      userId: userId || 'anonymous',
-    })}`;
+    const cacheKey = `hybrid:${searchCacheKey(query, options, userId)}`;
 
     // Check cache
     const cached = searchCaches.hybrid.get<SemanticSearchResult & { mergedCount?: number }>(
@@ -527,19 +573,14 @@ export async function hybridSearchRecipes(
     // 3. Merge and rank results
     const merged = new Map<
       string,
-      RecipeWithSimilarity & {
-        semanticRank?: number;
-        textRank?: number;
-        combinedRank: number;
-      }
+      { recipe: RecipeWithSimilarity; semanticRank?: number; combinedRank: number }
     >();
 
     // Add semantic results with high weight (0.7)
     semanticResults.recipes.forEach((recipe, index) => {
       merged.set(recipe.id, {
-        ...recipe,
+        recipe,
         semanticRank: index,
-        textRank: undefined,
         combinedRank: index * 0.7, // Weight semantic higher
       });
     });
@@ -551,16 +592,12 @@ export async function hybridSearchRecipes(
         const existing = merged.get(recipe.id)!;
         merged.set(recipe.id, {
           ...existing,
-          textRank: index,
           combinedRank: existing.semanticRank! * 0.7 + index * 0.3,
         });
       } else {
         // Text-only result - lower priority
         merged.set(recipe.id, {
-          ...recipe,
-          similarity: 0,
-          semanticRank: undefined,
-          textRank: index,
+          recipe: { ...toPublicRecipe(recipe), similarity: 0 },
           combinedRank: 1000 + index, // Much lower priority
         });
       }
@@ -569,7 +606,8 @@ export async function hybridSearchRecipes(
     // 4. Sort by combined rank and limit
     const sorted = Array.from(merged.values())
       .sort((a, b) => a.combinedRank - b.combinedRank)
-      .slice(0, limit);
+      .slice(0, limit)
+      .map((entry) => entry.recipe);
 
     const result = {
       success: true,
@@ -600,8 +638,9 @@ export async function hybridSearchRecipes(
  */
 export async function getSearchSuggestions(
   partial: string,
-  limit: number = 10
+  limit: number = DEFAULT_SUGGESTIONS
 ): Promise<{ success: boolean; suggestions: string[] }> {
+  limit = boundedInt(limit, { max: MAX_SUGGESTIONS, fallback: DEFAULT_SUGGESTIONS });
   try {
     if (!partial || partial.length < 2) {
       return { success: true, suggestions: [] };

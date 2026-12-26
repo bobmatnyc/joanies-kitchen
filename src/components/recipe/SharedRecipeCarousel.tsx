@@ -5,7 +5,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { useRecipeImageFallback } from '@/hooks/useRecipeImageFallback';
-import type { Recipe } from '@/lib/db/schema';
+import type { PublicRecipe as Recipe } from '@/lib/recipe-public-shape';
 import { getRecipeImageUrls, toUsableImageUrl } from '@/lib/utils/recipe-image';
 
 interface SharedRecipeCarouselProps {

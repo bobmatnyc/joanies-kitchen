@@ -17,6 +17,7 @@ import {
   insertCollectionSchema,
   userProfiles,
 } from '@/lib/db/user-discovery-schema';
+import { toPublicRecipe } from '@/lib/recipe-public-shape';
 import {
   findViewableRecipe,
   getRecipeViewer,
@@ -331,7 +332,7 @@ export async function getCollectionById(collectionId: string) {
     return {
       ...collection,
       recipes: collectionRecipesList.map((cr) => ({
-        ...cr.recipe,
+        ...toPublicRecipe(cr.recipe),
         position: cr.collectionRecipe.position,
         personalNote: cr.collectionRecipe.personal_note,
         addedAt: cr.collectionRecipe.added_at,
@@ -406,7 +407,7 @@ export async function getCollectionBySlug(username: string, slug: string) {
       ...collection,
       ownerUsername: profile.username,
       recipes: collectionRecipesList.map((cr) => ({
-        ...cr.recipe,
+        ...toPublicRecipe(cr.recipe),
         position: cr.collectionRecipe.position,
         personalNote: cr.collectionRecipe.personal_note,
         addedAt: cr.collectionRecipe.added_at,

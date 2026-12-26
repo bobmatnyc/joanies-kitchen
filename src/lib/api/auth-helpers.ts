@@ -36,12 +36,12 @@ import { apiForbidden, apiNotFound } from './responses';
  * ```
  */
 export function requireOwnership(
-  resourceUserId: string,
+  resourceUserId: string | undefined, // undefined: a public recipe shape, so not the owner
   auth: AuthContext,
   resourceType: string = 'resource'
 ): { authorized: true } | { error: NextResponse } {
   // User owns the resource
-  if (resourceUserId === auth.userId) {
+  if (resourceUserId !== undefined && resourceUserId === auth.userId) {
     return { authorized: true };
   }
 
@@ -111,7 +111,7 @@ export function requireAdmin(auth: AuthContext): { authorized: true } | { error:
  * });
  * ```
  */
-export function verifyResourceOwnership<T extends { user_id: string }>(
+export function verifyResourceOwnership<T extends { user_id?: string }>(
   resource: T | null | undefined,
   auth: AuthContext,
   resourceType: string = 'resource'

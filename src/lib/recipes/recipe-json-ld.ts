@@ -43,7 +43,7 @@ export interface RecipeJsonLdInput {
   recipe: JsonLdRecipe;
   baseUrl: string;
   totalTime: number;
-  /** Public profile from getProfileByUserId; only `display_name` is read. */
+  /** Public profile from getRecipeAuthor; only `display_name` is read. */
   authorProfile: { display_name?: string | null } | null;
   source: ResolvedRecipeSource | null;
 }

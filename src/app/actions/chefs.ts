@@ -8,6 +8,7 @@ import { deleteChefLockingRecipesFirst, recountChefRecipes } from '@/lib/chef-re
 import { db } from '@/lib/db';
 import { type Chef, chefRecipes, chefs, type NewChef } from '@/lib/db/chef-schema';
 import { recipes } from '@/lib/db/schema';
+import { toPublicRecipe } from '@/lib/recipe-public-shape';
 import { getRecipeViewer, recipeVisibilityCondition } from '@/lib/recipe-visibility';
 import { toErrorMessage } from '@/lib/utils/error-handling';
 
@@ -137,7 +138,7 @@ export async function getChefBySlug(slug: string) {
       .orderBy(desc(recipes.created_at))
       .limit(24);
 
-    const recipesList = chefRecipesData.map((cr) => cr.recipe);
+    const recipesList = chefRecipesData.map((cr) => toPublicRecipe(cr.recipe));
 
     return {
       success: true,

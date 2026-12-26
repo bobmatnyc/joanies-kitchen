@@ -14,8 +14,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import type { NewMealRecipe, Recipe } from '@/lib/db/schema';
+import type { NewMealRecipe } from '@/lib/db/schema';
 import { parseRecipeImages } from '@/lib/meals/type-guards';
+import type { PublicRecipe as Recipe } from '@/lib/recipe-public-shape';
 import { toUsableImageUrl } from '@/lib/utils/recipe-image';
 import { getPlaceholderImage } from '@/lib/utils/recipe-placeholders';
 

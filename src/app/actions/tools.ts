@@ -3,6 +3,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { recipeTools, tools } from '@/lib/db/schema';
+import { toPublicRecipe } from '@/lib/recipe-public-shape';
 import { getRecipeViewer, recipeVisibilityCondition } from '@/lib/recipe-visibility';
 import { toErrorMessage } from '@/lib/utils/error-handling';
 
@@ -377,7 +378,7 @@ export async function getToolBySlug(slug: string): Promise<{
     let recipesUsingTool: any[] = [];
     if (recipeIds.length > 0) {
       const { recipes } = await import('@/lib/db/schema');
-      recipesUsingTool = await db
+      const rows = await db
         .select()
         .from(recipes)
         .where(
@@ -392,6 +393,7 @@ export async function getToolBySlug(slug: string): Promise<{
         )
         .orderBy(sql`${recipes.like_count} DESC`, sql`${recipes.system_rating} DESC`)
         .limit(12);
+      recipesUsingTool = rows.map(toPublicRecipe);
     }
 
     return {

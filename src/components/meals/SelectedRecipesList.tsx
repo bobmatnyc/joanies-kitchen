@@ -2,8 +2,9 @@
 
 import { memo, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import type { NewMealRecipe, Recipe } from '@/lib/db/schema';
+import type { NewMealRecipe } from '@/lib/db/schema';
 import { COURSE_CATEGORY_CONFIGS } from '@/lib/meals/type-guards';
+import type { PublicRecipe as Recipe } from '@/lib/recipe-public-shape';
 import { MealRecipeCard } from './MealRecipeCard';
 
 const COURSE_CATEGORIES = COURSE_CATEGORY_CONFIGS;

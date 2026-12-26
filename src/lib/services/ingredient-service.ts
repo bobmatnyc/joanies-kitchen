@@ -7,6 +7,7 @@ import {
   recipeIngredients,
 } from '@/lib/db/ingredients-schema';
 import { recipes } from '@/lib/db/schema';
+import { type PublicRecipe, toPublicRecipe } from '@/lib/recipe-public-shape';
 import {
   ANONYMOUS_VIEWER,
   type RecipeViewer,
@@ -157,7 +158,7 @@ export class IngredientService {
     },
     // #32: the caller decides which private recipes are visible; default is public-only.
     viewer: RecipeViewer = ANONYMOUS_VIEWER
-  ): Promise<(typeof recipes.$inferSelect)[]> {
+  ): Promise<PublicRecipe[]> {
     const { limit = 50, offset = 0, sortBy = 'popular' } = options || {};
 
     // Get recipe IDs using this ingredient
@@ -187,7 +188,7 @@ export class IngredientService {
     }
 
     // Fetch recipes
-    return db
+    const rows = await db
       .select()
       .from(recipes)
       .where(
@@ -202,6 +203,7 @@ export class IngredientService {
       .orderBy(...orderBy)
       .limit(limit)
       .offset(offset);
+    return rows.map(toPublicRecipe);
   }
 
   /**

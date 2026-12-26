@@ -7,8 +7,8 @@ import { toast } from 'sonner';
 import { addRecipeToMeal, createMeal } from '@/app/actions/meals';
 import { getRecipes } from '@/app/actions/recipes';
 import { Button } from '@/components/ui/button';
-import type { Recipe } from '@/lib/db/schema';
 import { isValidCourseCategory, isValidMealType } from '@/lib/meals/type-guards';
+import type { PublicRecipe as Recipe } from '@/lib/recipe-public-shape';
 import { useSessionUser } from '@/lib/use-session-user';
 import {
   addRecipeToGuestMeal,

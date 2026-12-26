@@ -16,7 +16,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 // Type: use the canonical Recipe type rather than any[]
-import type { Recipe } from '@/lib/db/schema';
+import type { PublicRecipe as Recipe } from '@/lib/recipe-public-shape';
 
 interface SharedRecipesContentProps {
   sharedRecipes: Recipe[];
