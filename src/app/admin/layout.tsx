@@ -44,6 +44,12 @@ export default async function AdminLayout({ children }: { children: React.ReactN
                   Moderation
                 </Link>
                 <Link
+                  href="/admin/substitutions"
+                  className="px-3 py-2 text-sm font-medium text-gray-700 hover:text-gray-900 hover:bg-gray-100 rounded-md transition-colors"
+                >
+                  Substitutions
+                </Link>
+                <Link
                   href="/admin/flags"
                   className="px-3 py-2 text-sm font-medium text-gray-700 hover:text-gray-900 hover:bg-gray-100 rounded-md transition-colors"
                 >

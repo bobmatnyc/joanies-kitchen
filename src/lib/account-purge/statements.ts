@@ -54,6 +54,7 @@ import {
 import {
   collectionRecipes,
   collections,
+  cookSubstitutions,
   favorites,
   recipeViews,
   userProfiles,
@@ -96,6 +97,8 @@ export const PURGE_COLUMN_PLAN: Readonly<Record<string, string>> = {
   'meal_templates.created_by': 'delete own; anonymize on system templates',
   'inventory_items.user_id': 'delete (with inventory_usage_log)',
   'waste_tracking.user_id': 'delete',
+  'cook_substitutions.user_id': 'delete',
+  'cook_substitutions.reviewed_by': 'anonymize',
   'recipe_ingredients.recipe_id': 'delete for own recipes',
   'recipe_tasks.recipe_id': 'delete for own recipes',
   'recipe_tools.recipe_id': 'delete for own recipes',
@@ -315,6 +318,7 @@ export function purgeStatements(t: PurgeTarget) {
     db.delete(inventoryUsageLog).where(inArray(inventoryUsageLog.inventory_item_id, ownItemIds)),
     db.delete(wasteTracking).where(eq(wasteTracking.user_id, uid)),
     db.delete(inventoryItems).where(eq(inventoryItems.user_id, uid)),
+    db.delete(cookSubstitutions).where(eq(cookSubstitutions.user_id, uid)),
     db.delete(apiKeyUsage).where(inArray(apiKeyUsage.api_key_id, ownKeyIds)),
     db.delete(apiKeys).where(eq(apiKeys.user_id, uid)),
     db.delete(userProfiles).where(eq(userProfiles.user_id, uid)),
@@ -329,6 +333,10 @@ export function purgeStatements(t: PurgeTarget) {
       .update(recipeFlags)
       .set({ reviewed_by: DELETED_USER_ID })
       .where(eq(recipeFlags.reviewed_by, uid)),
+    db
+      .update(cookSubstitutions)
+      .set({ reviewed_by: DELETED_USER_ID })
+      .where(eq(cookSubstitutions.reviewed_by, uid)),
     db.update(apiKeys).set({ created_by: DELETED_USER_ID }).where(eq(apiKeys.created_by, uid)),
     db.update(apiKeys).set({ revoked_by: DELETED_USER_ID }).where(eq(apiKeys.revoked_by, uid)),
     db

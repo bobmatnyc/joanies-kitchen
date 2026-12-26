@@ -27,6 +27,7 @@ import {
 import {
   collectionRecipes,
   collections,
+  cookSubstitutions,
   favorites,
   recipeViews,
   userProfiles,
@@ -55,6 +56,7 @@ export const EXPORT_TABLES: PgTable[] = [
   inventoryItems,
   inventoryUsageLog,
   wasteTracking,
+  cookSubstitutions,
   apiKeys,
 ];
 
@@ -135,6 +137,12 @@ async function seedUser(client: PGlite, userId: string, tag: string): Promise<st
   await insert(client, 'inventory_items', { id: itemId, user_id: userId });
   await insert(client, 'inventory_usage_log', { id: id(), inventory_item_id: itemId });
   await insert(client, 'waste_tracking', { id: id(), user_id: userId, inventory_item_id: itemId });
+  await insert(client, 'cook_substitutions', {
+    id: id(),
+    user_id: userId,
+    ingredient: `Butter ${tag}`,
+    reviewed_by: SECRETS.adminId,
+  });
   await insert(client, 'api_keys', {
     id: id(),
     user_id: userId,

@@ -80,6 +80,8 @@ interface RecipePageProps {
   }>;
   // #128: server-rendered "Recipes Like This" section; see ./page.tsx.
   similarRecipes?: React.ReactNode;
+  // jk-T0s: server-rendered substitutions from cooks; see ./page.tsx.
+  cookSubstitutions?: React.ReactNode;
 }
 
 /**
@@ -90,7 +92,11 @@ function isUUID(str: string): boolean {
   return uuidRegex.test(str);
 }
 
-export default function RecipePageClient({ params, similarRecipes }: RecipePageProps) {
+export default function RecipePageClient({
+  params,
+  similarRecipes,
+  cookSubstitutions,
+}: RecipePageProps) {
   const [recipe, setRecipe] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [slugOrId, setSlugOrId] = useState<string>('');
@@ -835,6 +841,7 @@ ${tagLabels ? `\nTags: ${tagLabels}` : ''}
             ingredients={recipe.ingredients}
           />
         </div>
+        {cookSubstitutions}
 
         {/* WASTE-REDUCTION CONTENT SECTION - Week 2 Task 3.3 */}
         {(recipe.resourcefulness_score ||

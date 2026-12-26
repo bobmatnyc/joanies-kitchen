@@ -214,6 +214,18 @@ describe('purgeDueAccounts', () => {
     ).toEqual([{ suspended_user_id: fx.userA, suspended_by: DELETED_USER_ID, lifted_at: null }]);
   });
 
+  it('jk-T0s: deletes the user’s substitutions and their name on others’ reviews', async () => {
+    await rows('UPDATE cook_substitutions SET reviewed_by = $1 WHERE user_id = $2', [
+      fx.userA,
+      fx.userB,
+    ]);
+    await requestDeletion(fx.userA, true, 31);
+    expect(await purgeDueAccounts(NOW)).toMatchObject({ purged: [fx.userA], failed: [] });
+    expect(await rows('SELECT user_id, reviewed_by FROM cook_substitutions')).toEqual([
+      { user_id: fx.userB, reviewed_by: DELETED_USER_ID },
+    ]);
+  });
+
   it('#22: keeps recipes deleted-first, suspended-second out of public view', async () => {
     const ADMIN = 'user-admin';
     await addUser(ADMIN, { is_admin: true });

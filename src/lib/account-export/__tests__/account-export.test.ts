@@ -61,6 +61,8 @@ describe('buildUserExport', () => {
     const key = out.data.api_keys[0] as Record<string, unknown>;
     expect(key).not.toHaveProperty('created_by');
     expect(key).not.toHaveProperty('revoked_by');
+    expect(out.data.cook_substitutions[0]).toMatchObject({ ingredient: 'Butter a' });
+    expect(out.data.cook_substitutions[0]).not.toHaveProperty('reviewed_by');
   });
 
   it('rejects, with no partial result, when one table query fails', async () => {

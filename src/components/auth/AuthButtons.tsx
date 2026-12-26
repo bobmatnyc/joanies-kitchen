@@ -1,6 +1,6 @@
 'use client';
 
-import { ChefHat, FolderHeart, Heart, LogIn, LogOut, Shield, User } from 'lucide-react';
+import { ChefHat, FolderHeart, Heart, LogIn, LogOut, Replace, Shield, User } from 'lucide-react';
 import Link from 'next/link';
 import { signOut } from 'next-auth/react';
 import { SignInLink } from '@/components/auth/SignInLink';
@@ -69,6 +69,9 @@ export function AuthButtons() {
         </Link>
         <Link href="/profile/collections" className={MENU_ITEM}>
           <FolderHeart className="h-4 w-4" /> My Collections
+        </Link>
+        <Link href="/profile/substitutions" className={MENU_ITEM}>
+          <Replace className="h-4 w-4" /> My Substitutions
         </Link>
         <Link href="/favorites" className={MENU_ITEM}>
           <Heart className="h-4 w-4" /> Favorites

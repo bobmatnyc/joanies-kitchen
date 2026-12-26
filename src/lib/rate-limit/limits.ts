@@ -115,6 +115,16 @@ export const MEMBER_LIMITS = {
       { unit: 'count', limit: 60, windowSec: HOUR_SEC },
     ],
   },
+  /** jk-T0s: new suggestions and edits share this count, because an admin reads each one. */
+  substitution: {
+    label: 'substitution suggestions',
+    rules: [
+      // A cook who writes down everything they know in one day.
+      { unit: 'count', limit: 30, windowSec: DAY_SEC },
+      // A suggestion every six minutes for a whole hour.
+      { unit: 'count', limit: 10, windowSec: HOUR_SEC },
+    ],
+  },
 } as const satisfies Record<string, MemberLimit>;
 
 export type MemberAction = keyof typeof MEMBER_LIMITS;
@@ -128,6 +138,8 @@ export const TEXT_LIMITS = {
   comment: 5_000,
   // The review form allows 500.
   review: 2_000,
+  // jk-T0s: each text is one line on a card, the note two or three sentences.
+  substitution: { ingredient: 100, substitute: 100, ratio: 100, note: 500 },
   recipe: {
     // Five times the longest stored name.
     name: 500,
