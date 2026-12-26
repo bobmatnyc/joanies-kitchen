@@ -349,9 +349,6 @@ export function ShoppingListView({ shoppingList, standalone = false }: ShoppingL
                           onCheckedChange={(next) => {
                             void setChecked([globalIndex], next === true);
                           }}
-                          // The wrapper clips to 12px; without this the 44px button
-                          // base rule pushes the check mark out of view.
-                          className="min-h-0 min-w-0"
                         />
                         <div className="flex-1 min-w-0 [overflow-wrap:anywhere]">
                           <div

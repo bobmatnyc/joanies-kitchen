@@ -10,18 +10,20 @@ const Checkbox = React.forwardRef<
   React.ElementRef<typeof CheckboxPrimitive.Root>,
   React.ComponentPropsWithoutRef<typeof CheckboxPrimitive.Root>
 >(({ className, ...props }, ref) => (
-  <div className="inline-block" style={{ width: '12px', height: '24px', overflow: 'hidden' }}>
+  // The wrapper is one text line high, so the box lines up with its label.
+  <div className="inline-flex h-6 shrink-0 items-center align-middle">
     <CheckboxPrimitive.Root
       ref={ref}
       className={cn(
-        'peer shrink-0 rounded-sm border border-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground',
-        'w-full h-full box-border',
+        'peer shrink-0 rounded-sm border border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground',
+        // globals.css gives every button a 44px minimum size and padding, which hid the tick.
+        'size-5 min-h-0 min-w-0 p-0',
         className
       )}
       {...props}
     >
       <CheckboxPrimitive.Indicator className={cn('flex items-center justify-center text-current')}>
-        <Check className="h-3 w-3" />
+        <Check className="size-4" />
       </CheckboxPrimitive.Indicator>
     </CheckboxPrimitive.Root>
   </div>
