@@ -45,3 +45,24 @@ export async function getSessionUserId(): Promise<string | null> {
   const user = await getSessionUser();
   return user?.id ?? null;
 }
+
+/**
+ * Why: a suspended user reads as signed out, so an open page told them to sign in.
+ * What: the refusal text for a caller without a session user. Only the holder of a
+ * suspended account's own session reads that it is suspended; a signed-out visitor
+ * and a failed lookup get the usual text. Once Auth.js ends the session (within
+ * minutes) the usual text applies, and `/sign-in` names the suspension.
+ * Test: `src/lib/__tests__/session-user.test.ts`
+ */
+export async function signedOutError(): Promise<string> {
+  const signedOut = 'Authentication required';
+  if (!isAuthConfigured()) return signedOut;
+  const userId = (await auth())?.user?.id;
+  if (!userId) return signedOut;
+  try {
+    return (await readSuspended(userId)) ? 'This account is suspended.' : signedOut;
+  } catch {
+    // getSessionUser() has already logged the failed lookup.
+    return signedOut;
+  }
+}

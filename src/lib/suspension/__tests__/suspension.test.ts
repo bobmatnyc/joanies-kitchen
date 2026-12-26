@@ -31,7 +31,7 @@ import { restoreRecipe } from '@/app/actions/admin-content';
 import { getPublicCollections, getUserCollections } from '@/app/actions/collections';
 import { getRecipeRatings } from '@/app/actions/rate-recipe';
 import { getPublicRecipes, getRecipe } from '@/app/actions/recipes';
-import { getRecipeCommentCount, getRecipeComments } from '@/app/actions/social';
+import { addRecipeComment, getRecipeCommentCount, getRecipeComments } from '@/app/actions/social';
 import { getProfileByUsername } from '@/app/actions/user-profiles';
 import {
   findUsers,
@@ -303,6 +303,20 @@ describe('access', () => {
     await liftSuspension({ actorId: ADMIN, suspensionId: id, reason: 'x' });
     state.sessionUserId = ANA;
     expect(await getSessionUserId()).toBe(ANA);
+  });
+
+  it('tells a suspended user why a comment is refused, and a visitor only to sign in', async () => {
+    await suspend();
+    state.sessionUserId = ANA;
+    expect(await addRecipeComment('any-recipe', 'Hello')).toEqual({
+      success: false,
+      error: 'This account is suspended.',
+    });
+    state.sessionUserId = null;
+    expect(await addRecipeComment('any-recipe', 'Hello')).toEqual({
+      success: false,
+      error: 'Authentication required',
+    });
   });
 
   it('stays refused when the users row is gone', async () => {

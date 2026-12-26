@@ -65,6 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **recipes**: a very long word in a recipe's name wraps on recipe cards instead of being cut off
+- **auth**: a suspended user who comments from a page that was already open reads "This account is suspended." instead of "Authentication required"
 - **recipes**: a long web address in a recipe's title, description, ingredients, steps, notes or source line now wraps on phones instead of pushing the text past the screen edge
 - **layout**: the alpha notice is a one-line bar above the header at every width, phones included. It takes its own space and scrolls with the page, so it no longer covers menu items, buttons or titles
 - **accessibility**: the header Sign In link and the footer Privacy Policy and Terms of Service links are now linen on olive (6.02:1, was 1.57:1) and show a linen focus outline

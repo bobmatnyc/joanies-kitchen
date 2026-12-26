@@ -249,7 +249,7 @@ const RecipeCardComponent = ({
             </Badge>
           )}
           {/* Title - Fixed height (2 lines) */}
-          <h3 className="text-lg md:text-xl font-heading text-jk-olive group-hover:text-jk-clay transition-colors line-clamp-2 leading-snug mb-2">
+          <h3 className="text-lg md:text-xl font-heading text-jk-olive group-hover:text-jk-clay transition-colors line-clamp-2 break-words leading-snug mb-2">
             {recipe.name}
           </h3>
 

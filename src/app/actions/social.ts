@@ -19,7 +19,7 @@ import { ownerSuspended, recipeWithOwnerState } from '@/lib/recipe-public';
 import { type PublicRecipe, toPublicRecipe } from '@/lib/recipe-public-shape';
 import { canViewRecipe, getRecipeViewer, isRecipeViewable } from '@/lib/recipe-visibility';
 import { forkRecipeUnlessPendingDeletion } from '@/lib/services/social-service';
-import { getSessionUserId } from '@/lib/session-user';
+import { getSessionUserId, signedOutError } from '@/lib/session-user';
 import { userNotSuspended } from '@/lib/suspension/check';
 import { toErrorMessage } from '@/lib/utils/error-handling';
 
@@ -188,7 +188,7 @@ export async function addRecipeComment(
     const userId = await getSessionUserId();
 
     if (!userId) {
-      return { success: false, error: 'Authentication required' };
+      return { success: false, error: await signedOutError() };
     }
 
     if (!content || content.trim().length === 0) {
