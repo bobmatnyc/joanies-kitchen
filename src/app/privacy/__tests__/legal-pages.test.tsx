@@ -11,7 +11,7 @@ describe('PrivacyPage', () => {
     vi.stubEnv('NEXT_PUBLIC_SUPPORT_EMAIL', '');
     render(<PrivacyPage />);
     expect(screen.getByRole('heading', { level: 1, name: 'Privacy Policy' })).toBeInTheDocument();
-    expect(screen.getByText(/Effective date: October 28, 2026/)).toBeInTheDocument();
+    expect(screen.getByText(/Effective date: December 26, 2026/)).toBeInTheDocument();
     for (const name of [
       'Information from Google sign-in',
       'Content you create',
@@ -48,6 +48,13 @@ describe('PrivacyPage', () => {
       'https://developers.google.com/terms/api-services-user-data-policy'
     );
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('states that administrators can view private recipes', () => {
+    render(<PrivacyPage />);
+    expect(
+      screen.getByText("Joanie's Kitchen administrators can view recipes you mark as private.")
+    ).toBeVisible();
   });
 
   // #104: the Retention section describes the daily purge job.
