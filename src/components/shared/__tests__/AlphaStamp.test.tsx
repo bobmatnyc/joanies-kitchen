@@ -13,4 +13,17 @@ describe('AlphaStamp', () => {
     render(<AlphaStamp />);
     expect(screen.getByText('BETA LAUNCH 2/1/27')).toBeTruthy();
   });
+
+  it('is one bar in page flow that assistive technology reads once', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const { container } = render(<AlphaStamp />);
+    expect(container).toHaveTextContent(/^ALPHA - BETA LAUNCH 2\/1\/27$/);
+    expect(container.querySelector('[aria-hidden], [aria-label]')).toBeNull();
+    // Out-of-flow positioning is what let the old stamp cover the menu; `hidden` hid it on phones.
+    for (const el of container.querySelectorAll('*')) {
+      for (const cls of ['fixed', 'absolute', 'sticky', 'hidden']) {
+        expect(el).not.toHaveClass(cls);
+      }
+    }
+  });
 });

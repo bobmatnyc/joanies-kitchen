@@ -54,6 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **recipes**: a long web address in a recipe's title, description, ingredients, steps, notes or source line now wraps on phones instead of pushing the text past the screen edge
+- **layout**: the alpha notice is a one-line bar above the header at every width, phones included. It takes its own space and scrolls with the page, so it no longer covers menu items, buttons or titles
+- **accessibility**: the header Sign In link and the footer Privacy Policy and Terms of Service links are now linen on olive (6.02:1, was 1.57:1) and show a linen focus outline
 - **seo**: `robots.txt` now lets crawlers fetch `/_next/static/` and `/_next/image`, so they can load the scripts, styles and images that public pages need. Other `/_next/` paths and every other rule are unchanged (#337)
 - **ingestion**: a manual import of a URL held by a visible recipe that has no slug now returns that recipe with an id link (`/recipes/<id>`) in the API's `alreadyExists` answer and the admin page, instead of scraping it again. A hidden recipe is still refused without being named. No data change (#142)
 - **crawl**: the LLM content window no longer anchors on an early bare "Ingredients"/"Method" heading (nav, intro) when the real recipe card sits further down the page; an early marker wins only when no ingredient run exists, the run falls inside that marker's window, or (headings only) quantity-led list items follow it (#317)

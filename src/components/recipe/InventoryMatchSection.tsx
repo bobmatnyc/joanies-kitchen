@@ -382,7 +382,7 @@ export function InventoryMatchSection({
                     .map((match, idx) => (
                       <div key={idx} className="flex items-start gap-2 text-sm text-green-900">
                         <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />
-                        <span className="flex-1">{match.ingredient}</span>
+                        <span className="flex-1 min-w-0">{match.ingredient}</span>
                         {match.inventoryItem && (
                           <span className="text-xs text-green-700 shrink-0">
                             ({match.inventoryItem.quantity} {match.inventoryItem.unit})
@@ -407,7 +407,7 @@ export function InventoryMatchSection({
                     .map((match, idx) => (
                       <div key={idx} className="flex items-start gap-2 text-sm text-orange-900">
                         <XCircle className="h-4 w-4 mt-0.5 shrink-0" />
-                        <span>{match.ingredient}</span>
+                        <span className="min-w-0">{match.ingredient}</span>
                       </div>
                     ))}
                 </div>

@@ -250,6 +250,21 @@
     @apply bg-jk-olive text-white py-20 px-4;
   }
 
+  /* Links on the olive header, menu and footer: the base clay link colour is 1.57:1 there,
+     linen is 6.02:1. Buttons inside keep their own hover colours. */
+  .on-olive a,
+  .on-olive a:hover,
+  .on-olive a:visited {
+    color: var(--jk-linen);
+  }
+
+  /* :has() covers a link that wraps a button, where the button takes the focus. */
+  .on-olive a:focus-visible,
+  .on-olive a:has(:focus-visible) {
+    outline: 2px solid var(--jk-linen);
+    outline-offset: 2px;
+  }
+
   /* Input fields */
   .jk-input {
     @apply bg-white border border-jk-sage rounded-jk px-4 py-2;

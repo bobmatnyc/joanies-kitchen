@@ -78,31 +78,12 @@ test.describe('User Registration Flow - Production', () => {
     await page.goto('/');
     await page.waitForLoadState('networkidle');
 
-    // Check for Alpha stamp visibility (desktop only - hidden on mobile)
-    const alphaStamp = page.locator('text=ALPHA').first();
-
-    // Get viewport size to determine if we're on desktop
-    const viewportSize = page.viewportSize();
-    const isDesktop = viewportSize && viewportSize.width >= 640; // sm breakpoint
-
-    if (isDesktop) {
-      // On desktop, alpha stamp should be visible
-      await expect(alphaStamp).toBeVisible();
-
-      // Verify beta launch date on stamp
-      const betaDate = page.locator('text=/BETA LAUNCH 12\\/1/i');
-      await expect(betaDate).toBeVisible();
-
-      // Verify stamp styling and position (should be in top-right corner)
-      const stampContainer = page.locator('.pointer-events-none.fixed.inset-0.z-50').first();
-      await expect(stampContainer).toBeVisible();
-
-      // Take screenshot showing alpha stamp
-      await page.screenshot({
-        path: 'tests/reports/homepage-with-alpha-stamp.png',
-        fullPage: false
-      });
-    }
+    // One bar above the header at every width; it must not overlap the header.
+    const stamp = page.locator('p', { hasText: /ALPHA - BETA LAUNCH/ });
+    await expect(stamp).toBeVisible();
+    const stampBox = await stamp.boundingBox();
+    const headerBox = await page.locator('header').first().boundingBox();
+    expect(stampBox && headerBox && stampBox.y + stampBox.height <= headerBox.y + 0.5).toBe(true);
   });
 
   test('should check if Register button exists on homepage', async ({ page }) => {

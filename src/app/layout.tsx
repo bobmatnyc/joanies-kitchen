@@ -227,7 +227,7 @@ export default function RootLayout({
               </p>
               <nav
                 aria-label="Legal"
-                className="text-jk-linen font-ui text-xs mt-3 flex justify-center gap-4"
+                className="on-olive text-jk-linen font-ui text-xs mt-3 flex justify-center gap-4"
               >
                 <Link href="/privacy" className="hover:underline">
                   Privacy Policy

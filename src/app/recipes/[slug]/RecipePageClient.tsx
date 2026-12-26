@@ -473,7 +473,8 @@ ${tagLabels ? `\nTags: ${tagLabels}` : ''}
         />
       )}
 
-      <div className="container mx-auto py-8 px-4 max-w-4xl">
+      {/* break-words is inherited: a long web address wraps in every section below. */}
+      <div className="container mx-auto py-8 px-4 max-w-4xl break-words">
         {/* Show back to chef if coming from a chef page, otherwise back to recipes */}
         {chefSlug ? (
           <BackToChef chefSlug={chefSlug} />
@@ -629,7 +630,7 @@ ${tagLabels ? `\nTags: ${tagLabels}` : ''}
           )}
 
           {/* Metadata Row */}
-          <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm mb-4 items-center">
+          <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm mb-4 items-center wrap-anywhere">
             {/* Author and View Count */}
             {authorProfile && (
               <Link

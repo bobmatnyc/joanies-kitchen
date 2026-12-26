@@ -119,7 +119,7 @@ export function RecipeForkAttribution({
     <Card className="border-l-4 border-l-blue-500 bg-blue-50 p-4 dark:bg-blue-950">
       <div className="flex items-start gap-2">
         <span className="text-2xl">🍴</span>
-        <div className="flex-1">
+        <div className="flex-1 min-w-0">
           <p className="text-sm font-medium">Forked Recipe</p>
           <p className="text-sm text-muted-foreground">
             This is your personal version of{' '}

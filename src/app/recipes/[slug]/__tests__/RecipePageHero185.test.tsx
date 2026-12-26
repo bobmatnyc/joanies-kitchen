@@ -128,3 +128,19 @@ describe('recipe page hero placeholder (#185)', () => {
     expect(hero.getAttribute('src')).toBe(photo);
   });
 });
+
+// jsdom has no layout: this pins the inherited wrap rules, not the rendered width.
+describe('recipe page with a 300-character web address', () => {
+  it('title, description and source line sit under a wrap rule', async () => {
+    const url = `https://example.com/${'a'.repeat(280)}`;
+    getRecipe.mockResolvedValue({
+      success: true,
+      data: { ...recipeRow(null, null), name: url, description: `About ${url}`, source: url },
+    });
+    render(<RecipePageClient params={Promise.resolve({ slug: 'plain-soup' })} />);
+    const title = await screen.findByRole('heading', { level: 1, name: url });
+    expect(title.closest('.break-words')).not.toBeNull();
+    expect(screen.getByText(`About ${url}`).closest('.break-words')).not.toBeNull();
+    expect((await screen.findByTestId('recipe-source')).closest('.wrap-anywhere')).not.toBeNull();
+  });
+});
