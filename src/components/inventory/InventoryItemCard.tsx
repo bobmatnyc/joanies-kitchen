@@ -340,13 +340,15 @@ export function InventoryItemCard({ item, onUpdate }: InventoryItemCardProps) {
             </div>
           )}
 
-          {/* Actions */}
+          {/* Actions. flex-auto starts from the text width, so a narrow card wraps to a new line;
+              flex-1 started from 0 and squeezed the buttons under their text. px-0 leaves
+              room for all three on one line in the desktop card. */}
           <div className="flex flex-wrap gap-2 pt-2 border-t border-jk-sage/20">
             <Button
               size="sm"
               onClick={handleMarkAsUsed}
               disabled={loading || closed}
-              className="flex-1 bg-jk-sage hover:bg-jk-sage/90 text-white gap-1"
+              className="flex-auto has-[>svg]:px-0 bg-jk-sage hover:bg-jk-sage/90 text-white gap-1"
             >
               <CheckCircle className="w-4 h-4" />
               Mark as Used
@@ -357,7 +359,7 @@ export function InventoryItemCard({ item, onUpdate }: InventoryItemCardProps) {
                   size="sm"
                   variant="outline"
                   disabled={loading || closed}
-                  className="flex-1 gap-1"
+                  className="flex-auto has-[>svg]:px-0 gap-1"
                 >
                   <Apple className="w-4 h-4" />
                   Thrown away
