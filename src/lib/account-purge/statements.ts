@@ -34,7 +34,7 @@ import { accountDeletionMarker } from '@/lib/account-deletion';
 import { chefRecountBeforeDelete } from '@/lib/chef-recipe-count';
 import { db } from '@/lib/db';
 import { apiKeys, apiKeyUsage } from '@/lib/db/api-keys-schema';
-import { accounts, users, userSuspensions, verificationTokens } from '@/lib/db/auth-schema';
+import { accounts, userSuspensions, users, verificationTokens } from '@/lib/db/auth-schema';
 import { recipeDiscoveryRunItems, recipeOfTheDay } from '@/lib/db/autonomous-scraper-schema';
 import { chefRecipes } from '@/lib/db/chef-schema';
 import { recipeIngredients } from '@/lib/db/ingredients-schema';

@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { requireAdmin } from '@/lib/admin';
 import { invalidateRecipeCaches } from '@/lib/cache';
 import { db } from '@/lib/db';
-import { users, userSuspensions } from '@/lib/db/auth-schema';
+import { userSuspensions, users } from '@/lib/db/auth-schema';
 import { userProfiles } from '@/lib/db/user-discovery-schema';
 import { liftSuspension, type SuspendOutcome, suspendUser } from '@/lib/suspension';
 

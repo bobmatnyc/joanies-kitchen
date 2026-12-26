@@ -137,7 +137,13 @@ beforeEach(async () => {
     .values([row(SHOWN, 'approved'), row(PENDING, 'pending')]);
   await db()
     .insert(ingredients)
-    .values({ id: ING, name: 'salt', display_name: 'Salt', slug: 'salt', category: 'other' } as never);
+    .values({
+      id: ING,
+      name: 'salt',
+      display_name: 'Salt',
+      slug: 'salt',
+      category: 'other',
+    } as never);
   await db().insert(chefs).values({ id: CHEF, slug: 'ada', name: 'Ada', recipe_count: 2 });
   await db().insert(collections).values({
     id: COLLECTION,

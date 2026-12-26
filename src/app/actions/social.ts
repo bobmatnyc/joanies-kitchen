@@ -338,12 +338,7 @@ export async function updateRecipeComment(
       return { success: false, error: 'Unauthorized' };
     }
 
-    const tooLong = textProblem(
-      'comment',
-      content.trim(),
-      TEXT_LIMITS.comment,
-      comment[0].content
-    ); // jk-T0f
+    const tooLong = textProblem('comment', content.trim(), TEXT_LIMITS.comment, comment[0].content); // jk-T0f
     if (tooLong) return tooLong;
 
     const [updatedComment] = await db

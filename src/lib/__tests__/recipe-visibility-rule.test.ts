@@ -64,7 +64,12 @@ const ROWS = STATUSES.flatMap((moderation_status) =>
   [true, false].flatMap((is_public) =>
     [true, false].flatMap((is_system_recipe) =>
       [null, new Date('2026-01-01T00:00:00Z')].map((deleted_at) => ({
-        id: [moderation_status, is_public, is_system_recipe, deleted_at ? 'deleted' : 'live'].join(),
+        id: [
+          moderation_status,
+          is_public,
+          is_system_recipe,
+          deleted_at ? 'deleted' : 'live',
+        ].join(),
         user_id: 'owner',
         name: 'Soup',
         ingredients: '[]',
@@ -133,7 +138,12 @@ describe('who can see a recipe', () => {
 
   it('the in-memory checks agree with the SQL', async () => {
     const rows = await db().select(recipeWithOwnerState).from(recipes);
-    expect(rows.filter(isPublicRecipe).map((r) => r.id).sort()).toEqual(PUBLIC_IDS);
+    expect(
+      rows
+        .filter(isPublicRecipe)
+        .map((r) => r.id)
+        .sort()
+    ).toEqual(PUBLIC_IDS);
     for (const viewer of [ANONYMOUS_VIEWER, OTHER, OWNER, ADMIN]) {
       const inMemory = rows.filter((row) => canViewRecipe(row, viewer)).map((r) => r.id);
       expect(inMemory.sort()).toEqual(await idsWhere(recipeVisibilityCondition(viewer)));

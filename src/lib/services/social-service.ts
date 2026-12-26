@@ -278,12 +278,7 @@ export class SocialService {
     }
 
     const stored = await this.getCommentById(commentId);
-    const tooLong = textProblem(
-      'comment',
-      content.trim(),
-      TEXT_LIMITS.comment,
-      stored?.content
-    ); // jk-T0f
+    const tooLong = textProblem('comment', content.trim(), TEXT_LIMITS.comment, stored?.content); // jk-T0f
     if (tooLong) throw new Error(tooLong.error);
 
     const [updatedComment] = await db

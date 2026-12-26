@@ -22,8 +22,8 @@ import {
 import { requireScopes, SCOPES } from '@/lib/api-auth';
 import type { RouteContext } from '@/lib/api-auth/types';
 import type { Recipe } from '@/lib/db/schema';
-import { apiRecipeRedirect } from '@/lib/recipe-redirects';
 import { isTextRefusal } from '@/lib/rate-limit/text-limits';
+import { apiRecipeRedirect } from '@/lib/recipe-redirects';
 import { updateRecipeSchema } from '@/lib/validations/recipe-api';
 
 /**

@@ -341,8 +341,7 @@ describe('a suspended user cannot sign in (#22, simulated Google)', () => {
   }
 
   /** What the purge leaves of the account; the purge itself has its own test. */
-  const deleteAna = (id: string) =>
-    client.exec(`DELETE FROM users WHERE id = '${id}'`); // accounts follow by cascade
+  const deleteAna = (id: string) => client.exec(`DELETE FROM users WHERE id = '${id}'`); // accounts follow by cascade
 
   it('is refused, gets no session, and can sign in again after the lift', async () => {
     const id = await suspendAna();

@@ -124,10 +124,7 @@ export interface SemanticSearchResult {
 }
 
 /** #17/#57: typed refusal codes; the API route maps them to 429 and 503. */
-export type SearchErrorCode =
-  | 'RATE_LIMITED'
-  | 'LIMITER_UNAVAILABLE'
-  | PaidCallBlockedCode;
+export type SearchErrorCode = 'RATE_LIMITED' | 'LIMITER_UNAVAILABLE' | PaidCallBlockedCode;
 
 /** #17: refusal result, or null when the caller is within its limit. */
 async function rateLimitRefusal(
@@ -383,9 +380,7 @@ export async function findSimilarToRecipe(
         console.log(`[Cache HIT] Similar recipes: ${recipeId}`);
       }
       const visible = recipeVisibilityCondition(viewer);
-      return visible
-        ? { ...cached, recipes: await keepVisible(cached.recipes, visible) }
-        : cached;
+      return visible ? { ...cached, recipes: await keepVisible(cached.recipes, visible) } : cached;
     }
 
     // #17: limit cache misses per caller.

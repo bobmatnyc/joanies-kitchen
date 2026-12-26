@@ -51,7 +51,10 @@ const EXCEPTIONS: Record<string, [count: number, reason: string]> = {
   'lib/services/image-generation.service.ts': [1, 'maintenance job'],
   'lib/services/known-url-skip.ts': [1, 'crawl duplicate check'],
   'lib/services/recipe-cleaner.service.ts': [1, 'maintenance job'],
-  'lib/services/social-service.ts': [2, 'no route calls these; the server actions check the viewer'],
+  'lib/services/social-service.ts': [
+    2,
+    'no route calls these; the server actions check the viewer',
+  ],
   'lib/utils/slug.ts': [2, 'unique slug'],
 };
 

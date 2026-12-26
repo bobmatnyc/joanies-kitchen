@@ -211,9 +211,7 @@ describe('purgeDueAccounts', () => {
     expect(await purgeDueAccounts(NOW)).toMatchObject({ purged: [fx.userB], failed: [] });
     expect(
       await rows('SELECT suspended_user_id, suspended_by, lifted_at FROM user_suspensions')
-    ).toEqual([
-      { suspended_user_id: fx.userA, suspended_by: DELETED_USER_ID, lifted_at: null },
-    ]);
+    ).toEqual([{ suspended_user_id: fx.userA, suspended_by: DELETED_USER_ID, lifted_at: null }]);
   });
 
   it('#22: keeps recipes deleted-first, suspended-second out of public view', async () => {

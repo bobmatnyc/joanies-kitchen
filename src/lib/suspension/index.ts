@@ -1,7 +1,7 @@
 import { and, eq, exists, isNull, notExists, or, type SQL, sql } from 'drizzle-orm';
 import { normalizeEmail } from '@/lib/auth-users';
 import { db } from '@/lib/db';
-import { accounts, users, userSuspensions } from '@/lib/db/auth-schema';
+import { accounts, userSuspensions, users } from '@/lib/db/auth-schema';
 import { userProfiles } from '@/lib/db/user-discovery-schema';
 import { identityHash, isUserSuspended, userNotSuspended } from './check';
 
@@ -179,9 +179,7 @@ export async function liftSuspension(input: {
       .where(
         and(
           liftedHere,
-          notExists(
-            db.select({ one: sql`1` }).from(users).where(eq(users.id, suspension.userId))
-          )
+          notExists(db.select({ one: sql`1` }).from(users).where(eq(users.id, suspension.userId)))
         )
       ),
   ]);

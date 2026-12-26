@@ -50,10 +50,7 @@ export async function getAllTags() {
     // For non-authenticated users: only public recipes
     const accessCondition = publicOrOwnRecipe(userId);
 
-    const allRecipes = await db
-      .select({ tags: recipes.tags })
-      .from(recipes)
-      .where(accessCondition);
+    const allRecipes = await db.select({ tags: recipes.tags }).from(recipes).where(accessCondition);
 
     // Extract and aggregate unique tags
     const tagSet = new Set<string>();
