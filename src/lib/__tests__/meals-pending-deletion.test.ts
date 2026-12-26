@@ -467,7 +467,7 @@ describe('#217 meal writes refuse an account with a pending deletion', () => {
     expect(writes[0]).toMatch(
       w.verb === 'insert'
         ? new RegExp(
-            `^ WITH allowed AS \\( SELECT 1 AS ok WHERE ${guard} \\), inserted AS \\( INSERT INTO "meals" \\([^)]*\\) SELECT .* FROM allowed `
+            `^ WITH allowed AS \\( SELECT 1 AS ok WHERE ${guard} AND NOT EXISTS \\(SELECT 1 FROM "user_suspensions" WHERE "user_suspensions"\\."suspended_user_id" = \\$\\d+ AND "user_suspensions"\\."lifted_at" IS NULL\\) \\), inserted AS \\( INSERT INTO "meals" \\([^)]*\\) SELECT .* FROM allowed `
           )
         : new RegExp(`^update "meals" set .* where .*${guard}`)
     );

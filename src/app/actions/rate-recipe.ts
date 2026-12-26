@@ -23,6 +23,7 @@ import { textProblem } from '@/lib/rate-limit/text-limits';
 import { lockRecipeForRating, ratingAggregateColumns } from '@/lib/recipe-rating-aggregates';
 import { findViewableRecipe, getRecipeViewer } from '@/lib/recipe-visibility';
 import { getSessionUserId } from '@/lib/session-user';
+import { userNotSuspended } from '@/lib/suspension/check';
 import { toErrorMessage } from '@/lib/utils/error-handling';
 
 /**
@@ -324,7 +325,8 @@ export async function getRecipeRatings(
       })
       .from(recipeRatings)
       .leftJoin(userProfiles, eq(recipeRatings.user_id, userProfiles.user_id))
-      .where(eq(recipeRatings.recipe_id, recipeId))
+      // #22: a suspended user's review is hidden; the recipe's average keeps its stars.
+      .where(and(eq(recipeRatings.recipe_id, recipeId), userNotSuspended(recipeRatings.user_id)))
       .orderBy(desc(recipeRatings.created_at))
       .limit(limit)
       .offset(offset);

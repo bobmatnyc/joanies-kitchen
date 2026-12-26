@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ authJs: vi.fn(), getUserAdminFlag: vi.fn() }));
 vi.mock('@/auth', () => ({ auth: mocks.authJs }));
+vi.mock('@/lib/suspension/check', () => ({ isUserSuspended: async () => false }));
 vi.mock('@/lib/auth-users', () => ({ getUserAdminFlag: mocks.getUserAdminFlag }));
 
 import { authorizeAdminOrCronSecret, checkAdminAccess } from '@/lib/admin';

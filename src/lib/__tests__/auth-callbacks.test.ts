@@ -8,6 +8,13 @@ const mocks = vi.hoisted(() => ({
   findSignInUser: vi.fn(),
   getUserAdminFlag: vi.fn(),
   grantUserAdmin: vi.fn(),
+  isSignInSuspended: vi.fn(),
+  isUserSuspended: vi.fn(),
+}));
+
+vi.mock('@/lib/suspension/check', () => ({
+  isSignInSuspended: mocks.isSignInSuspended,
+  isUserSuspended: mocks.isUserSuspended,
 }));
 
 vi.mock('@/lib/auth-users', async () => ({
@@ -47,6 +54,8 @@ beforeEach(() => {
   vi.stubEnv('AUTH_ADMIN_EMAILS', '');
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   vi.stubEnv('AUTH_OPEN_REGISTRATION', '');
+  mocks.isSignInSuspended.mockResolvedValue(false);
+  mocks.isUserSuspended.mockResolvedValue(false);
   mocks.findSignInUser.mockImplementation(async (_googleId: string, email: string) =>
     email === SEEDED
       ? { userId: 'user_seeded', deletionRequestedAt: null, match: 'unlinked' }
@@ -96,6 +105,40 @@ describe('authorizeSignIn', () => {
   it('denies any provider other than Google', async () => {
     await expect(signInWith({ provider: 'github' })).resolves.toBe(false);
     expect(mocks.findSignInUser).not.toHaveBeenCalled();
+  });
+});
+
+describe('suspension (#22)', () => {
+  const ADMIN = 'listed-admin@example.test';
+
+  it.each([
+    ['an existing user', SEEDED],
+    ['a new user', 'stranger@example.test'],
+    ['an email in AUTH_ADMIN_EMAILS', ADMIN],
+  ])('refuses %s who is suspended', async (_label, email) => {
+    vi.stubEnv('AUTH_OPEN_REGISTRATION', '1');
+    vi.stubEnv('AUTH_ADMIN_EMAILS', ADMIN);
+    await expect(signInWith({ email })).resolves.toBe(true);
+    mocks.isSignInSuspended.mockResolvedValue(true);
+    await expect(signInWith({ email })).resolves.toBe('/sign-in?error=AccountSuspended');
+  });
+
+  it('denies sign-in when the suspension lookup fails', async () => {
+    mocks.isSignInSuspended.mockRejectedValue(new Error('db down'));
+    await expect(signInWith()).resolves.toBe(false);
+  });
+
+  it('ends the session at the next refresh, but keeps it when the lookup fails', async () => {
+    mocks.getUserAdminFlag.mockResolvedValue(true);
+    const token = () => ({ sub: 'user_1', isAdmin: true, adminCheckedAt: 0 });
+    const now = ADMIN_CLAIM_TTL_MS;
+    mocks.isUserSuspended.mockRejectedValueOnce(new Error('db down'));
+    await expect(refreshAdminClaim({ token: token(), now })).resolves.toMatchObject({
+      sub: 'user_1',
+      isAdmin: false,
+    });
+    mocks.isUserSuspended.mockResolvedValue(true);
+    await expect(refreshAdminClaim({ token: token(), now })).resolves.toBeNull();
   });
 });
 

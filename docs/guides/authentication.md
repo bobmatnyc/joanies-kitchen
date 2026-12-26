@@ -28,6 +28,7 @@ A refused login lands on `/sign-in?error=…`:
 
 | Error | Reason |
 |---|---|
+| `AccountSuspended` | An admin suspended this user. See [Suspension](#suspension). |
 | `EmailNotVerified` | Google does not report the email as verified. Applies to returning users too. |
 | `RegistrationClosed` | The person is new and registration is closed. |
 | `OAuthAccountNotLinked` | The email belongs to a user who has a different Google account. |
@@ -38,6 +39,18 @@ A refused login lands on `/sign-in?error=…`:
 The profile (`user_profiles`) is created on first need, such as the first favorite or the first recipe view while signed in.
 
 **Return address.** Pages link to `/sign-in` with `signInPath()` or `SignInLink`, never straight to Google, so a new user sees the Terms and Privacy notice first. `callbackUrl` is the only return parameter, and only same-site paths are followed.
+
+### Suspension
+
+An admin suspends a user or lifts a suspension at `/admin/users`, each with a reason. `user_suspensions` records who, when and why; a row with no `lifted_at` is in force. Admins cannot suspend themselves, and for both steps the acting admin must still be an unsuspended admin when the row is written, so a working admin always remains.
+
+- **Sign-in** is refused by user id, Google account id or email in any letter case. The last two are SHA-256 hashes. They outlive the account, so deleting it and signing up again does not help, and are erased when the suspension is lifted.
+- **Sessions**: `getSessionUser()` checks on every request, so a suspended user reads as signed out from the next one. The JWT itself ends at its next refresh, within 5 minutes; until then the header can still show the name.
+- **API keys** are refused at the next request. An undo link for a pending deletion is refused too.
+- **Content** is hidden, not deleted, and returns on lift: recipes through the one rule in `src/lib/recipe-public.ts`, the profile through `is_public`, and comments, reviews, collections and meals through `userNotSuspended()`. Site recipes and the stars in a recipe's average stay. A save already running is refused in its insert. A recipe that an admin restores from the trash stays hidden until the lift. A new recipe query uses the rule; a new public read of other user content must add `userNotSuspended()`.
+- **A failed lookup** refuses that request for everyone it concerns, but keeps the cookie, so the next request works again.
+- Lifting the suspension of an account that is already deleted deletes the record.
+- If a suspended user's requested deletion falls due, the purge deletes their recipes even if they chose to keep them public.
 
 ### Admin
 

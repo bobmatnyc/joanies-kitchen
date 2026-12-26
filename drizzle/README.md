@@ -49,6 +49,8 @@ TypeScript admin scripts use `src/lib/db/admin-db-url.ts`: `adminDbUrl(url, purp
 
 `0010` (#167, owner ruling D29) is `DROP TABLE "recipe_likes" CASCADE`, as drizzle-kit emits it. The drop also removes the table's unique constraint, its FK to `recipes` and its three indexes. In the baseline schema no other object depends on the table, so `CASCADE` removes nothing else. `favorites` holds every like: PR2 migrated the existing rows and PR3a (#289) removed the last code that read or wrote the table. The rows are lost, so take a backup of the table first. Apply it only after the PR3a code is deployed: an older deploy still names `recipe_likes` in the account export and purge, which would fail on a database without the table. Applied to production (#291, merged 2026-11-06; verified 2026-11-10, #142).
 
+`0011` (#22) is additive: `CREATE TABLE "user_suspensions"` plus the partial unique index `user_suspensions_in_force_unique` on `("suspended_user_id") WHERE "lifted_at" IS NULL` (one suspension in force per user). It touches no existing table, has no foreign key, and locks nothing in use; code from before it ignores the table. **Apply it before deploying the code that carries this schema**: that code reads the table for every recipe query, signed-in request, API key and sign-in, and all of them fail when the table is missing. To go back, lift every suspension at `/admin/users` first if hidden content must return, then redeploy the earlier code; without it nothing enforces a suspension or hides a suspended user's recipes. Drop the table only after the earlier code is live. Not applied to production yet.
+
 Do not edit a migration after it is applied anywhere: the migrator stores each file's sha256.
 
 ## `baseline-mark-applied.sql`

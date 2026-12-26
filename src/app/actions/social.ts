@@ -15,10 +15,12 @@ import { userProfiles } from '@/lib/db/user-discovery-schema';
 import { TEXT_LIMITS } from '@/lib/rate-limit/limits';
 import { memberLimitRefusal } from '@/lib/rate-limit/member-limits';
 import { textProblem } from '@/lib/rate-limit/text-limits';
+import { ownerSuspended, recipeWithOwnerState } from '@/lib/recipe-public';
 import { type PublicRecipe, toPublicRecipe } from '@/lib/recipe-public-shape';
 import { canViewRecipe, getRecipeViewer, isRecipeViewable } from '@/lib/recipe-visibility';
 import { forkRecipeUnlessPendingDeletion } from '@/lib/services/social-service';
 import { getSessionUserId } from '@/lib/session-user';
+import { userNotSuspended } from '@/lib/suspension/check';
 import { toErrorMessage } from '@/lib/utils/error-handling';
 
 // ==================
@@ -56,7 +58,7 @@ export async function forkRecipe(
 
     // Get the original recipe
     const originalRecipe = await db
-      .select()
+      .select(recipeWithOwnerState)
       .from(recipes)
       .where(eq(recipes.id, originalRecipeId))
       .limit(1);
@@ -126,7 +128,7 @@ export async function getOriginalRecipe(
   try {
     const forkInfo = await db
       .select({
-        originalRecipe: recipes,
+        originalRecipe: recipeWithOwnerState,
         forkedAt: recipeForks.created_at,
       })
       .from(recipeForks)
@@ -142,6 +144,8 @@ export async function getOriginalRecipe(
         moderation_status: recipes.moderation_status,
         deleted_at: recipes.deleted_at,
         user_id: recipes.user_id,
+        is_system_recipe: recipes.is_system_recipe,
+        owner_suspended: ownerSuspended,
       })
       .from(recipes)
       .where(eq(recipes.id, forkedRecipeId))
@@ -268,7 +272,8 @@ export async function getRecipeComments(
           eq(recipeComments.recipe_id, recipeId),
           eq(recipeComments.is_flagged, false), // Don't show flagged comments
           // #103: hide comments by an author with a pending account deletion.
-          authorNotPendingDeletion(recipeComments.user_id)
+          authorNotPendingDeletion(recipeComments.user_id),
+          userNotSuspended(recipeComments.user_id) // #22
         )
       )
       .orderBy(desc(recipeComments.created_at));
@@ -422,7 +427,8 @@ export async function getRecipeCommentCount(recipeId: string): Promise<DataResul
         and(
           eq(recipeComments.recipe_id, recipeId),
           eq(recipeComments.is_flagged, false),
-          authorNotPendingDeletion(recipeComments.user_id) // #103
+          authorNotPendingDeletion(recipeComments.user_id), // #103
+          userNotSuspended(recipeComments.user_id) // #22
         )
       );
 

@@ -1,5 +1,5 @@
 import { and, desc, eq, sql } from 'drizzle-orm';
-import { authorNotPendingDeletion, ownerVisibleTo } from '@/lib/account-deletion';
+import { ownerVisibleTo } from '@/lib/account-deletion';
 import {
   AccountPendingDeletionError,
   insertUnlessPendingDeletion,
@@ -20,6 +20,7 @@ import {
   type RecipeViewer,
   recipeVisibilityCondition,
 } from '@/lib/recipe-visibility';
+import { userNotSuspended } from '@/lib/suspension/check';
 import { withVisibleCollectionCounts } from '@/lib/visible-recipe-counts';
 
 /**
@@ -44,7 +45,11 @@ export class CollectionService {
 
     const query = includePrivate
       ? eq(collections.user_id, userId)
-      : and(eq(collections.user_id, userId), eq(collections.is_public, true));
+      : and(
+          eq(collections.user_id, userId),
+          eq(collections.is_public, true),
+          userNotSuspended(collections.user_id) // #22
+        );
 
     const rows = await db
       .select()
@@ -309,7 +314,7 @@ export class CollectionService {
     const rows = await db
       .select()
       .from(collections)
-      .where(and(eq(collections.is_public, true), authorNotPendingDeletion(collections.user_id)))
+      .where(and(eq(collections.is_public, true), ownerVisibleTo(collections.user_id, null)))
       .orderBy(desc(collections.created_at))
       .limit(limit)
       .offset(offset);

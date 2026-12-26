@@ -25,6 +25,7 @@ import {
 } from '@/lib/recipe-visibility';
 import { collectionService } from '@/lib/services/collection-service';
 import { getSessionUserId } from '@/lib/session-user';
+import { userNotSuspended } from '@/lib/suspension/check';
 import { isUniqueViolation, toErrorMessage } from '@/lib/utils/error-handling';
 import { withVisibleCollectionCounts } from '@/lib/visible-recipe-counts';
 
@@ -253,7 +254,8 @@ export async function getUserCollections(targetUserId?: string) {
               eq(collections.user_id, userId),
               eq(collections.is_public, true),
               // #213: another viewer sees none while the owner's deletion is pending.
-              authorNotPendingDeletion(collections.user_id)
+              authorNotPendingDeletion(collections.user_id),
+              userNotSuspended(collections.user_id) // #22
             )
       )
       .orderBy(desc(collections.created_at));

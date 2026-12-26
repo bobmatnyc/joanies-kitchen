@@ -6,6 +6,7 @@ import {
   isPublicRecipe,
   publicOrOwnRecipe,
   type RecipeVisibilityFields,
+  recipeWithOwnerState,
 } from '@/lib/recipe-public';
 
 /**
@@ -64,7 +65,7 @@ export function recipeVisibilityCondition(viewer: RecipeViewer): SQL | undefined
  */
 export async function findViewableRecipe(recipeId: string, viewer: RecipeViewer) {
   const [recipe] = await db
-    .select()
+    .select(recipeWithOwnerState)
     .from(recipes)
     .where(and(eq(recipes.id, recipeId), isNull(recipes.deleted_at)))
     .limit(1);

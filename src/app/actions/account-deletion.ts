@@ -9,6 +9,7 @@ import { normalizeEmail } from '@/lib/auth-users';
 import { db } from '@/lib/db';
 import { users } from '@/lib/db/auth-schema';
 import { getSessionUserId } from '@/lib/session-user';
+import { isUserSuspended } from '@/lib/suspension/check';
 
 /**
  * Account deletion server actions — #103 (D7c S4).
@@ -105,6 +106,11 @@ export async function undoAccountDeletion(token: string): Promise<AccountDeletio
     }
     if (!isWithinGracePeriod(requestedAt)) {
       return { success: false, error: 'The 30-day undo period for this account has ended.' };
+    }
+
+    // #22: an undo link issued before the suspension must not work after it.
+    if (await isUserSuspended(claims.userId)) {
+      return { success: false, error: 'This account is suspended.' };
     }
 
     await restoreAccount(claims.userId, requestedAt);

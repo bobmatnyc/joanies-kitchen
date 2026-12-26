@@ -1,7 +1,8 @@
 // @vitest-environment node
 /**
  * Who can see a recipe: the SQL conditions and the in-memory checks give the
- * same answer for every combination of public, status, deleted and system.
+ * same answer for every combination of public, status, deleted, system and
+ * owner suspended.
  */
 import type { PGlite } from '@electric-sql/pglite';
 import { sql } from 'drizzle-orm';
@@ -41,6 +42,7 @@ import {
   publicOrOwnRecipe,
   publicRecipe,
   publicRecipeOf,
+  recipeWithOwnerState,
 } from '@/lib/recipe-public';
 import { recipeReviewLabel } from '@/lib/recipe-review-status';
 import {
@@ -76,8 +78,17 @@ const ROWS = STATUSES.flatMap((moderation_status) =>
   )
 ) as (typeof recipes.$inferSelect)[];
 
-const PUBLIC_IDS = ['approved,true,false,live', 'approved,true,true,live'];
+const APPROVED_IDS = ['approved,true,false,live', 'approved,true,true,live'];
+/** A suspended owner's site recipe stays public; every other one of theirs is hidden. */
+const PUBLIC_IDS = [...APPROVED_IDS, 'suspended,approved,true,true,live'];
 const LIVE_IDS = ROWS.filter((row) => !row.deleted_at).map((row) => row.id);
+
+// #22: the same rows again for an owner whose suspension is in force.
+const SUSPENDED_ROWS = ROWS.map((row) => ({
+  ...row,
+  id: `suspended,${row.id}`,
+  user_id: 'suspended',
+}));
 
 let client: PGlite;
 const db = () => state.db as typeof import('@/lib/db').db;
@@ -88,7 +99,12 @@ beforeAll(async () => {
   const made = await createVisibilityDb([recipes], schema);
   client = made.client;
   state.db = made.db;
-  await db().insert(recipes).values(ROWS);
+  await db()
+    .insert(recipes)
+    .values([...ROWS, ...SUSPENDED_ROWS]);
+  // The owner's suspension is lifted; the other one is in force.
+  await client.exec(`INSERT INTO user_suspensions (id, suspended_user_id, lifted_at) VALUES
+    ('s1', 'suspended', NULL), ('s2', 'owner', now())`);
 });
 afterAll(async () => client?.close());
 beforeEach(() => {
@@ -99,7 +115,7 @@ beforeEach(() => {
 });
 
 describe('who can see a recipe', () => {
-  it('the public sees only public, approved, live recipes; the system label has no effect', async () => {
+  it('the public sees public, approved, live recipes, and only site ones of a suspended owner', async () => {
     expect(await idsWhere(publicRecipe)).toEqual(PUBLIC_IDS);
     expect(await idsWhere(publicOrOwnRecipe(null))).toEqual(PUBLIC_IDS);
     expect(await idsWhere(recipeVisibilityCondition(ANONYMOUS_VIEWER))).toEqual(PUBLIC_IDS);
@@ -107,14 +123,19 @@ describe('who can see a recipe', () => {
   });
 
   it('the owner sees every state except deleted, and an admin sees everything', async () => {
-    expect(await idsWhere(recipeVisibilityCondition(OWNER))).toEqual([...LIVE_IDS].sort());
-    expect(await idsWhere(recipeVisibilityCondition(ADMIN))).toEqual(ROWS.map((r) => r.id).sort());
+    expect(await idsWhere(recipeVisibilityCondition(OWNER))).toEqual(
+      [...LIVE_IDS, PUBLIC_IDS[2]].sort()
+    );
+    expect(await idsWhere(recipeVisibilityCondition(ADMIN))).toEqual(
+      [...ROWS, ...SUSPENDED_ROWS].map((r) => r.id).sort()
+    );
   });
 
   it('the in-memory checks agree with the SQL', async () => {
-    expect(ROWS.filter(isPublicRecipe).map((r) => r.id).sort()).toEqual(PUBLIC_IDS);
+    const rows = await db().select(recipeWithOwnerState).from(recipes);
+    expect(rows.filter(isPublicRecipe).map((r) => r.id).sort()).toEqual(PUBLIC_IDS);
     for (const viewer of [ANONYMOUS_VIEWER, OTHER, OWNER, ADMIN]) {
-      const inMemory = ROWS.filter((row) => canViewRecipe(row, viewer)).map((r) => r.id);
+      const inMemory = rows.filter((row) => canViewRecipe(row, viewer)).map((r) => r.id);
       expect(inMemory.sort()).toEqual(await idsWhere(recipeVisibilityCondition(viewer)));
     }
   });

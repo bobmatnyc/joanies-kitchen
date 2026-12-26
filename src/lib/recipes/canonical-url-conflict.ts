@@ -22,6 +22,7 @@
 import { and, eq, isNull, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { recipes } from '@/lib/db/schema';
+import { ownerSuspended } from '@/lib/recipe-public';
 import {
   canonicalizeSourceUrl,
   type DedupDb,
@@ -95,6 +96,8 @@ async function liveHolder(url: string, database?: DedupDb): Promise<DuplicateMat
       user_id: recipes.user_id,
       is_public: recipes.is_public,
       moderation_status: recipes.moderation_status,
+      is_system_recipe: recipes.is_system_recipe,
+      owner_suspended: ownerSuspended,
     })
     .from(recipes)
     .where(and(eq(recipes.canonical_source_url, url), isNull(recipes.deleted_at)))

@@ -300,7 +300,7 @@ describe('#210 the guard is in the insert statement', () => {
     const inserts = execute.mock.calls.map(([q]) => q).filter(isProfileInsert);
     expect(inserts).toHaveLength(1);
     expect(sqlText(inserts[0]).replace(/\s+/g, ' ')).toMatch(
-      /^ WITH allowed AS \( SELECT 1 AS ok WHERE NOT EXISTS \(SELECT 1 FROM "users" WHERE "users"\."id" = \$\d+ AND "users"\."deletion_requested_at" IS NOT NULL\) \), inserted AS \( INSERT INTO "user_profiles" \([^)]*\) SELECT .* FROM allowed /
+      /^ WITH allowed AS \( SELECT 1 AS ok WHERE NOT EXISTS \(SELECT 1 FROM "users" WHERE "users"\."id" = \$\d+ AND "users"\."deletion_requested_at" IS NOT NULL\)\s+AND NOT EXISTS \(SELECT 1 FROM "user_suspensions" WHERE "user_suspensions"\."suspended_user_id" = \$\d+ AND "user_suspensions"\."lifted_at" IS NULL\) \), inserted AS \( INSERT INTO "user_profiles" \([^)]*\) SELECT .* FROM allowed /
     );
   });
 });

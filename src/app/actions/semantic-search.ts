@@ -13,7 +13,7 @@ import { db } from '@/lib/db';
 import { findSimilarRecipes, getRecipeEmbedding } from '@/lib/db/embeddings';
 import { recipes } from '@/lib/db/schema';
 import { enforceRateLimit, type RateLimitBucket } from '@/lib/rate-limit';
-import { publicOrOwnRecipe } from '@/lib/recipe-public';
+import { publicOrOwnRecipe, recipeWithOwnerState } from '@/lib/recipe-public';
 import { type PublicRecipe, RECIPE_SHAPE_VERSION, toPublicRecipe } from '@/lib/recipe-public-shape';
 import {
   canViewRecipe,
@@ -360,9 +360,11 @@ export async function findSimilarToRecipe(
     const viewer = await getRecipeViewer();
 
     // #32: a hidden source answers exactly like a nonexistent one, before any cache read or paid call.
-    const recipe = await db.query.recipes.findFirst({
-      where: eq(recipes.id, recipeId),
-    });
+    const [recipe] = await db
+      .select(recipeWithOwnerState)
+      .from(recipes)
+      .where(eq(recipes.id, recipeId))
+      .limit(1);
     if (!recipe || !canViewRecipe(recipe, viewer)) {
       return {
         success: false,

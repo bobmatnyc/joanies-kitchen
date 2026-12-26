@@ -9,6 +9,7 @@ import {
   grantUserAdmin,
   normalizeEmail,
 } from '@/lib/auth-users';
+import { isSignInSuspended, isUserSuspended } from '@/lib/suspension/check';
 
 /**
  * Auth.js callbacks that need the database — #22.
@@ -40,7 +41,9 @@ interface SignInParams {
 }
 
 /** The sign-in page shows the message for `error` (see `ERROR_MESSAGES` there). */
-function refuse(error: 'EmailNotVerified' | 'OAuthAccountNotLinked' | 'RegistrationClosed') {
+function refuse(
+  error: 'AccountSuspended' | 'EmailNotVerified' | 'OAuthAccountNotLinked' | 'RegistrationClosed'
+) {
   return `/sign-in?error=${error}`;
 }
 
@@ -50,6 +53,7 @@ function refuse(error: 'EmailNotVerified' | 'OAuthAccountNotLinked' | 'Registrat
  *
  * Every login, returning users included, needs Google as the provider and an
  * email Google reports as verified. Then:
+ * - a suspended identity is refused, also when its account was deleted since;
  * - an email whose user already has another Google account is refused, so a
  *   reassigned address cannot take that account over, nor undo its deletion;
  * - #103: a user with a pending deletion gets no session: inside the grace
@@ -74,6 +78,16 @@ export async function authorizeSignIn({
 
   try {
     const existing = await findSignInUser(account.providerAccountId, email);
+    // Checked first, so neither the undo link nor the admin shortcut below bypasses it.
+    if (
+      await isSignInSuspended({
+        userId: existing?.userId,
+        googleId: account.providerAccountId,
+        email,
+      })
+    ) {
+      return refuse('AccountSuspended');
+    }
     if (existing) {
       if (existing.match === 'other-identity') return refuse('OAuthAccountNotLinked');
       if (!existing.deletionRequestedAt) return true;
@@ -145,6 +159,8 @@ export async function refreshAdminClaim({
     if (state === null) return null;
     // #103: a pending account deletion ends the session.
     if (state.deletionPending) return null;
+    // #22: so does a suspension. Server code already refused the user (`getSessionUser`).
+    if (await isUserSuspended(token.sub)) return null;
     token.isAdmin = state.isAdmin;
     token.adminCheckedAt = now;
   } catch (error) {

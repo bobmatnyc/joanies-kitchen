@@ -5,6 +5,7 @@ import { db } from '@/lib/db';
 import { chefRecipes, chefs } from '@/lib/db/chef-schema';
 import { recipeSources, recipes } from '@/lib/db/schema';
 import { userProfiles } from '@/lib/db/user-discovery-schema';
+import { ownerSuspended } from '@/lib/recipe-public';
 import { canViewRecipe, getRecipeViewer } from '@/lib/recipe-visibility';
 import type {
   RecipeSourceAuthor,
@@ -35,6 +36,7 @@ export async function getRecipeSourceContext(
         moderation_status: recipes.moderation_status,
         deleted_at: recipes.deleted_at,
         is_system_recipe: recipes.is_system_recipe,
+        owner_suspended: ownerSuspended,
         chef_slug: chefs.slug,
         chef_name: chefs.name,
         chef_display_name: chefs.display_name,

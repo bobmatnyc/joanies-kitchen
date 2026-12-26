@@ -13,6 +13,7 @@ import { assertMemberLimit } from '@/lib/rate-limit/member-limits';
 import { textProblem } from '@/lib/rate-limit/text-limits';
 import { type PublicRecipe, toPublicRecipe } from '@/lib/recipe-public-shape';
 import { ANONYMOUS_VIEWER, type RecipeViewer } from '@/lib/recipe-visibility';
+import { userNotSuspended } from '@/lib/suspension/check';
 
 type Recipe = typeof recipes.$inferSelect;
 
@@ -207,7 +208,13 @@ export class SocialService {
       })
       .from(recipeComments)
       .leftJoin(userProfiles, eq(recipeComments.user_id, userProfiles.user_id))
-      .where(and(eq(recipeComments.recipe_id, recipeId), eq(recipeComments.is_flagged, false)))
+      .where(
+        and(
+          eq(recipeComments.recipe_id, recipeId),
+          eq(recipeComments.is_flagged, false),
+          userNotSuspended(recipeComments.user_id) // #22
+        )
+      )
       .orderBy(desc(recipeComments.created_at));
 
     return commentsWithProfiles.map((c) => ({
@@ -324,7 +331,13 @@ export class SocialService {
     const [result] = await db
       .select({ count: count() })
       .from(recipeComments)
-      .where(and(eq(recipeComments.recipe_id, recipeId), eq(recipeComments.is_flagged, false)));
+      .where(
+        and(
+          eq(recipeComments.recipe_id, recipeId),
+          eq(recipeComments.is_flagged, false),
+          userNotSuspended(recipeComments.user_id) // #22
+        )
+      );
 
     return result?.count || 0;
   }

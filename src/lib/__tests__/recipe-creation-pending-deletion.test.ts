@@ -430,7 +430,7 @@ describe('#220 recipe creation refuses an account with a pending deletion', () =
       'NOT EXISTS \\(SELECT 1 FROM "users" WHERE "users"\\."id" = \\$\\d+ AND "users"\\."deletion_requested_at" IS NOT NULL\\)';
     expect(inserts[0]).toMatch(
       new RegExp(
-        `^ WITH allowed AS \\( SELECT 1 AS ok WHERE ${guard} \\), inserted AS \\( INSERT INTO "recipes" \\([^)]*\\) SELECT .* FROM allowed `
+        `^ WITH allowed AS \\( SELECT 1 AS ok WHERE ${guard} AND NOT EXISTS \\(SELECT 1 FROM "user_suspensions" WHERE "user_suspensions"\\."suspended_user_id" = \\$\\d+ AND "user_suspensions"\\."lifted_at" IS NULL\\) \\), inserted AS \\( INSERT INTO "recipes" \\([^)]*\\) SELECT .* FROM allowed `
       )
     );
   });

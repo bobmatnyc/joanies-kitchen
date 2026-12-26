@@ -172,6 +172,22 @@ export default function PrivacyPage() {
         </p>
       </LegalSection>
 
+      <LegalSection title="Suspended accounts">
+        <p>
+          If we suspend an account, we record the reason, the date and the administrator who did it,
+          and the same when we lift the suspension. The account&apos;s recipes, comments and profile
+          are hidden while it is suspended, not deleted.
+        </p>
+        <p>
+          We also store one-way hashes of the account&apos;s Google account identifier and email
+          address, so that deleting the account and signing up again does not end the suspension. If
+          the account is deleted, its suspension record (internal user identifier, reason, date,
+          administrator and hashes) stays for as long as the suspension is in force. When we lift a
+          suspension, we erase the hashes. The rest of the record is deleted with the account, or at
+          once if the account is already deleted.
+        </p>
+      </LegalSection>
+
       {/* D7c: confirm with counsel. The 30-day window is chosen to sit inside the GDPR
           one-month response window and the CCPA 45-day window. Counsel has not confirmed either
           figure or whether those laws apply to this site, so the public text states only our own
@@ -194,10 +210,15 @@ export default function PrivacyPage() {
             the account is hidden and held for a 30-day grace period, during which you can ask us to
             restore it;
           </li>
-          <li>after the grace period, the account and its data are permanently deleted;</li>
+          <li>
+            after the grace period, the account and its data are permanently deleted, except the
+            record of a suspension that is still in force;
+          </li>
           <li>
             you choose what happens to your public recipes: they are deleted (the default), or kept
-            and shown as written by &quot;deleted user&quot;;
+            and shown as written by &quot;deleted user&quot;. While an account is suspended, its
+            recipes stay hidden, and if the grace period ends during the suspension they are deleted
+            whatever you chose;
           </li>
           <li>
             your private recipes, uploaded images, and your comments and ratings on other

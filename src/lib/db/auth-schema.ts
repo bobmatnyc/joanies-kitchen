@@ -1,4 +1,13 @@
-import { boolean, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
+import { isNull } from 'drizzle-orm';
+import {
+  boolean,
+  integer,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+} from 'drizzle-orm/pg-core';
 
 /**
  * Auth.js (NextAuth v5) tables — #22.
@@ -59,6 +68,37 @@ export const verificationTokens = pgTable(
     expires: timestamp('expires', { mode: 'date' }).notNull(),
   },
   (table) => [primaryKey({ columns: [table.identifier, table.token] })]
+);
+
+/**
+ * #22: one row per suspension; in force while `lifted_at` is null.
+ *
+ * Why: open registration needs a way to stop a user. The row has no foreign key
+ * to `users`, so it stays in force after the suspended account is deleted.
+ * What: who, when and why for both steps, and SHA-256 hashes of the Google
+ * account id and email (`identityHash`), kept only while it is in force.
+ * The column is `suspended_user_id`, not `user_id`, so that a subquery cannot
+ * confuse it with the outer table's `user_id`.
+ */
+export const userSuspensions = pgTable(
+  'user_suspensions',
+  {
+    id: text('id').primaryKey(),
+    suspended_user_id: text('suspended_user_id').notNull(),
+    reason: text('reason').notNull(),
+    suspended_at: timestamp('suspended_at').notNull(),
+    suspended_by: text('suspended_by').notNull(),
+    lifted_at: timestamp('lifted_at'),
+    lifted_by: text('lifted_by'),
+    lift_reason: text('lift_reason'),
+    google_id_hash: text('google_id_hash'),
+    email_hash: text('email_hash'),
+  },
+  (table) => [
+    uniqueIndex('user_suspensions_in_force_unique')
+      .on(table.suspended_user_id)
+      .where(isNull(table.lifted_at)),
+  ]
 );
 
 export type AuthUser = typeof users.$inferSelect;

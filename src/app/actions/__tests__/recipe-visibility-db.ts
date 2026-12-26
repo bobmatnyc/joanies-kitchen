@@ -13,6 +13,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { is, SQL } from 'drizzle-orm';
 import { getTableConfig, type PgColumn, PgDialect, type PgTable } from 'drizzle-orm/pg-core';
 import { drizzle } from 'drizzle-orm/pglite';
+import { userSuspensions } from '@/lib/db/auth-schema';
 
 /** #43: DEFAULT clause for a static or SQL-expression column default; '' when none. */
 function defaultClause(column: PgColumn): string {
@@ -35,7 +36,8 @@ export async function createVisibilityDb(
 ) {
   const client = new PGlite();
   const enums = new Set<string>();
-  for (const table of tables) {
+  // #22: public reads of recipes, comments, reviews, collections and meals consult it.
+  for (const table of new Set([...tables, userSuspensions])) {
     const config = getTableConfig(table);
     for (const column of config.columns) {
       // pgEnum columns need their type created first.

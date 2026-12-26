@@ -11,6 +11,7 @@ import { db } from '@/lib/db';
 import { type NewRecipe, type Recipe, recipes } from '@/lib/db/schema';
 import { memberLimitRefusal } from '@/lib/rate-limit/member-limits';
 import { recipeTextProblem } from '@/lib/rate-limit/text-limits';
+import { recipeWithOwnerState } from '@/lib/recipe-public';
 import { type PublicRecipe, toPublicRecipe } from '@/lib/recipe-public-shape';
 import { canViewRecipe, getRecipeViewer, recipeVisibilityCondition } from '@/lib/recipe-visibility';
 import { canonicalizeSourceUrl } from '@/lib/recipes/dedup';
@@ -64,7 +65,7 @@ export async function cloneRecipe(originalRecipeId: string, modifications?: Clon
 
     // 1. Fetch original recipe
     const [originalRecipe] = await db
-      .select()
+      .select(recipeWithOwnerState)
       .from(recipes)
       .where(eq(recipes.id, originalRecipeId))
       .limit(1);
@@ -187,7 +188,11 @@ export async function getOriginalRecipe(recipeId: string): Promise<PublicRecipe 
   try {
     // #32: both the fork and its original must be readable by the caller.
     const viewer = await getRecipeViewer();
-    const [recipe] = await db.select().from(recipes).where(eq(recipes.id, recipeId)).limit(1);
+    const [recipe] = await db
+      .select(recipeWithOwnerState)
+      .from(recipes)
+      .where(eq(recipes.id, recipeId))
+      .limit(1);
 
     if (!recipe || !canViewRecipe(recipe, viewer) || !recipe.source) {
       return null;
@@ -201,7 +206,7 @@ export async function getOriginalRecipe(recipeId: string): Promise<PublicRecipe 
 
     const originalRecipeId = match[1];
     const [originalRecipe] = await db
-      .select()
+      .select(recipeWithOwnerState)
       .from(recipes)
       .where(eq(recipes.id, originalRecipeId))
       .limit(1);

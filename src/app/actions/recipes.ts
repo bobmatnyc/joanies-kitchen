@@ -20,6 +20,7 @@ import {
   ownRecipe,
   publicOrOwnRecipe,
   publicRecipe,
+  recipeWithOwnerState,
 } from '@/lib/recipe-public';
 import { type PublicRecipe, toPublicRecipe, toViewerRecipe } from '@/lib/recipe-public-shape';
 import { refreshRecipeSurfaces } from '@/lib/recipe-surfaces';
@@ -164,7 +165,7 @@ export async function getRecipe(idOrSlug: string) {
 
     // Try to fetch by slug first (SEO-friendly)
     let recipe = await db
-      .select()
+      .select(recipeWithOwnerState)
       .from(recipes)
       .where(and(eq(recipes.slug, idOrSlug), isNull(recipes.deleted_at)))
       .limit(1);
@@ -172,7 +173,7 @@ export async function getRecipe(idOrSlug: string) {
     // If not found by slug, try by ID (backwards compatibility)
     if (recipe.length === 0) {
       recipe = await db
-        .select()
+        .select(recipeWithOwnerState)
         .from(recipes)
         .where(and(eq(recipes.id, idOrSlug), isNull(recipes.deleted_at)))
         .limit(1);
@@ -201,7 +202,7 @@ export async function getRecipeBySlug(slug: string) {
   try {
     const viewer = await getRecipeViewer();
     const recipe = await db
-      .select()
+      .select(recipeWithOwnerState)
       .from(recipes)
       .where(and(eq(recipes.slug, slug), isNull(recipes.deleted_at)))
       .limit(1);
@@ -340,7 +341,7 @@ export async function updateRecipe(
 
     // Check if user owns this recipe
     const existingRecipe = await db
-      .select()
+      .select(recipeWithOwnerState)
       .from(recipes)
       .where(and(eq(recipes.id, id), isNull(recipes.deleted_at)))
       .limit(1);
@@ -430,7 +431,7 @@ export async function deleteRecipe(id: string) {
 
     // Check if user owns this recipe
     const existingRecipe = await db
-      .select()
+      .select(recipeWithOwnerState)
       .from(recipes)
       .where(and(eq(recipes.id, id), isNull(recipes.deleted_at)))
       .limit(1);
@@ -495,7 +496,7 @@ export async function toggleRecipeVisibility(id: string) {
 
     // Get the current recipe
     const recipe = await db
-      .select()
+      .select(recipeWithOwnerState)
       .from(recipes)
       .where(and(eq(recipes.id, id), isNull(recipes.deleted_at)))
       .limit(1);
@@ -1230,7 +1231,7 @@ export async function getRecipesPaginated({
 
     // Execute paginated query
     const query = db
-      .select()
+      .select(recipeWithOwnerState)
       .from(recipes)
       .where(whereClause)
       .orderBy(...orderByClause)

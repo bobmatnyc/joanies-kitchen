@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { signIn } from '@/auth';
+import { SupportContactLink } from '@/components/legal/LegalPage';
 import { Button } from '@/components/ui/button';
 import {
   isAuthConfigured,
@@ -14,6 +15,7 @@ import { getSessionUserId } from '@/lib/session-user';
 
 // #22: Google is the only sign-in method (issue #22 §9 Q2, Q3).
 const ERROR_MESSAGES: Record<string, string> = {
+  AccountSuspended: 'This account is suspended.',
   AccessDenied: 'This Google account cannot sign in.',
   EmailNotVerified:
     'Google has not verified the email address of this account. Verify it with Google, then try again.',
@@ -54,6 +56,12 @@ export default async function SignInPage({
         {error && (
           <p role="alert" className="text-sm text-red-600">
             {ERROR_MESSAGES[error] ?? 'Sign-in failed. Please try again.'}
+            {error === 'AccountSuspended' && (
+              <>
+                {' '}
+                If you have questions, contact <SupportContactLink />.
+              </>
+            )}
           </p>
         )}
         {stagingBypass && (

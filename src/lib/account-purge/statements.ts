@@ -22,6 +22,7 @@ import {
   asc,
   eq,
   inArray,
+  isNotNull,
   isNull,
   lte,
   ne,
@@ -33,7 +34,7 @@ import { accountDeletionMarker } from '@/lib/account-deletion';
 import { chefRecountBeforeDelete } from '@/lib/chef-recipe-count';
 import { db } from '@/lib/db';
 import { apiKeys, apiKeyUsage } from '@/lib/db/api-keys-schema';
-import { accounts, users, verificationTokens } from '@/lib/db/auth-schema';
+import { accounts, users, userSuspensions, verificationTokens } from '@/lib/db/auth-schema';
 import { recipeDiscoveryRunItems, recipeOfTheDay } from '@/lib/db/autonomous-scraper-schema';
 import { chefRecipes } from '@/lib/db/chef-schema';
 import { recipeIngredients } from '@/lib/db/ingredients-schema';
@@ -70,6 +71,9 @@ export const DELETED_USER_ID = 'deleted-user';
  */
 export const PURGE_COLUMN_PLAN: Readonly<Record<string, string>> = {
   'accounts.user_id': 'delete',
+  // #22: the user's own suspensions: lifted ones are deleted, one in force stays.
+  'user_suspensions.suspended_by': 'anonymize',
+  'user_suspensions.lifted_by': 'anonymize',
   'api_keys.user_id': 'delete (with api_key_usage)',
   'api_keys.created_by': 'anonymize',
   'api_keys.revoked_by': 'anonymize',
@@ -331,12 +335,25 @@ export function purgeStatements(t: PurgeTarget) {
       .update(mealTemplates)
       .set({ created_by: DELETED_USER_ID })
       .where(eq(mealTemplates.created_by, uid)),
-    // Auth rows, then the users row last.
+    db
+      .update(userSuspensions)
+      .set({ suspended_by: DELETED_USER_ID })
+      .where(eq(userSuspensions.suspended_by, uid)),
+    db
+      .update(userSuspensions)
+      .set({ lifted_by: DELETED_USER_ID })
+      .where(eq(userSuspensions.lifted_by, uid)),
+    // Auth rows, then the users row.
     db.delete(accounts).where(eq(accounts.userId, uid)),
     ...(t.email
       ? [db.delete(verificationTokens).where(eq(verificationTokens.identifier, t.email))]
       : []),
     db.delete(users).where(stillDue(t)),
+    // #22: a suspension in force outlives the account, so signing up again does not end it.
+    // After the users row: that delete waits for a lift under way, whose row is then seen here.
+    db
+      .delete(userSuspensions)
+      .where(and(eq(userSuspensions.suspended_user_id, uid), isNotNull(userSuspensions.lifted_at))),
   ];
 }
 

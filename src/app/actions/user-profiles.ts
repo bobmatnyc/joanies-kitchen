@@ -21,6 +21,7 @@ import { toPublicRecipe } from '@/lib/recipe-public-shape';
 import { getRecipeViewer, recipeVisibilityCondition } from '@/lib/recipe-visibility';
 import { boundedListLimit, boundedOffset } from '@/lib/search/result-limits';
 import { getSessionUser, getSessionUserId } from '@/lib/session-user';
+import { userNotSuspended } from '@/lib/suspension/check';
 import { isUniqueViolation, toErrorMessage } from '@/lib/utils/error-handling';
 
 /**
@@ -69,7 +70,13 @@ export async function createOrUpdateProfile(data: Partial<NewUserProfile>) {
           ...validatedData,
           updated_at: new Date(),
         })
-        .where(and(eq(userProfiles.user_id, userId), authorNotPendingDeletion(userId)))
+        .where(
+          and(
+            eq(userProfiles.user_id, userId),
+            authorNotPendingDeletion(userId),
+            userNotSuspended(userId) // #22
+          )
+        )
         .returning();
 
       if (!updatedProfile) {
@@ -257,7 +264,13 @@ export async function updateProfileSettings(settings: { isPublic?: boolean }) {
         ...settings,
         updated_at: new Date(),
       })
-      .where(and(eq(userProfiles.user_id, userId), authorNotPendingDeletion(userId)))
+      .where(
+        and(
+          eq(userProfiles.user_id, userId),
+          authorNotPendingDeletion(userId),
+          userNotSuspended(userId) // #22
+        )
+      )
       .returning();
 
     if (!updatedProfile) {

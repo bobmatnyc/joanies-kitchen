@@ -1,6 +1,7 @@
-import { and, eq, isNull, or, type SQL } from 'drizzle-orm';
+import { and, eq, getTableColumns, isNull, or, type SQL, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { recipes } from '@/lib/db/schema';
+import { userNotSuspended } from '@/lib/suspension/condition';
 
 /**
  * Who can see a recipe. This file is the only place that says so.
@@ -8,26 +9,30 @@ import { recipes } from '@/lib/db/schema';
  * - The public sees a recipe only when `is_public` is true, `moderation_status`
  *   is 'approved' and `deleted_at` is not set. Any other status, or none,
  *   counts as not approved.
- * - `is_system_recipe` is a label. It has no effect on visibility.
+ * - A suspended owner's recipes are hidden while the suspension is in force (#22).
+ *   A site recipe (`is_system_recipe`) stays; the label has no other effect.
  * - The owner sees their own recipe in every state except deleted.
  * - An admin sees every recipe (`recipe-visibility.ts` resolves the caller).
  *
  * Every query on `recipes` uses one of these conditions, or `recipeVisibilityCondition`.
- * To add a condition (for example on the owner's account), add it to
- * `publicRecipeOf` and `isPublicRecipe`; every path follows.
+ * To add a condition, add it to `publicRecipeOf` and `isPublicRecipe`; every path follows.
  * Test: `src/lib/__tests__/recipe-visibility-rule.test.ts`,
  * `src/lib/__tests__/recipe-query-guard.test.ts`
  */
 
 /** `recipes` or an alias of it; an alias has another table name in its column types. */
-type RecipeColumns = Record<'is_public' | 'moderation_status' | 'deleted_at' | 'user_id', PgColumn>;
+type RecipeColumns = Record<
+  'is_public' | 'moderation_status' | 'deleted_at' | 'user_id' | 'is_system_recipe',
+  PgColumn
+>;
 
 /** The public rule for `recipes` or an `alias(recipes, 'r')` in raw SQL. */
 export function publicRecipeOf(table: RecipeColumns): SQL {
   return and(
     eq(table.is_public, true),
     eq(table.moderation_status, 'approved'),
-    isNull(table.deleted_at)
+    isNull(table.deleted_at),
+    or(eq(table.is_system_recipe, true), userNotSuspended(table.user_id))
   ) as SQL;
 }
 
@@ -62,11 +67,22 @@ export function publicOrOwnRecipe(userId: string | null | undefined): SQL {
   return publicOrOwnRecipeOf(recipes, userId);
 }
 
-/** The columns an in-memory check needs. Select all of them. */
+/** The owner's suspension state, for a row that an in-memory check reads. */
+export const ownerSuspended = sql`NOT ${userNotSuspended(recipes.user_id)}`.mapWith(Boolean);
+
+/** A whole `recipes` row with the owner's state: `db.select(recipeWithOwnerState).from(recipes)`. */
+export const recipeWithOwnerState = {
+  ...getTableColumns(recipes),
+  owner_suspended: ownerSuspended,
+};
+
+/** The fields an in-memory check needs. Select all of them; `ownerSuspended` gives the last. */
 export interface RecipeVisibilityFields {
   is_public: boolean | null;
   moderation_status: string | null | undefined;
   deleted_at: Date | null | undefined;
+  is_system_recipe: boolean | null | undefined;
+  owner_suspended: boolean;
 }
 
 /** In-memory form of `publicRecipe`. */
@@ -74,7 +90,8 @@ export function isPublicRecipe(recipe: RecipeVisibilityFields): boolean {
   return (
     recipe.is_public === true &&
     recipe.moderation_status === 'approved' &&
-    (recipe.deleted_at === undefined || recipe.deleted_at === null)
+    (recipe.deleted_at === undefined || recipe.deleted_at === null) &&
+    (recipe.is_system_recipe === true || recipe.owner_suspended === false)
   );
 }
 

@@ -322,7 +322,7 @@ describe('#208 guarded writes refuse an account with a pending deletion', () => 
     const text = sqlOf(writes[0]).replace(/\s+/g, ' ');
     expect(text).toMatch(
       new RegExp(
-        `^ WITH allowed AS \\( SELECT 1 AS ok WHERE NOT EXISTS \\(SELECT 1 FROM "users" WHERE "users"\\."id" = \\$\\d+ AND "users"\\."deletion_requested_at" IS NOT NULL\\) \\), inserted AS \\( INSERT INTO "${path.table}" \\([^)]*\\) SELECT .* FROM allowed `
+        `^ WITH allowed AS \\( SELECT 1 AS ok WHERE NOT EXISTS \\(SELECT 1 FROM "users" WHERE "users"\\."id" = \\$\\d+ AND "users"\\."deletion_requested_at" IS NOT NULL\\) AND NOT EXISTS \\(SELECT 1 FROM "user_suspensions" WHERE "user_suspensions"\\."suspended_user_id" = \\$\\d+ AND "user_suspensions"\\."lifted_at" IS NULL\\) \\), inserted AS \\( INSERT INTO "${path.table}" \\([^)]*\\) SELECT .* FROM allowed `
       )
     );
   });

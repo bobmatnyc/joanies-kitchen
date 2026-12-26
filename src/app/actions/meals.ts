@@ -39,6 +39,7 @@ import {
   validateInput,
 } from '@/lib/meals/validation';
 import { paidCallRefusal, rateLimitRefusal } from '@/lib/rate-limit/refusal';
+import { recipeWithOwnerState } from '@/lib/recipe-public';
 import { toPublicRecipe } from '@/lib/recipe-public-shape';
 import {
   canViewRecipe,
@@ -983,7 +984,10 @@ export async function getRecipeRecommendations(mainRecipeId: string) {
     }
 
     // Get the main recipe
-    const [mainRecipe] = await db.select().from(recipes).where(eq(recipes.id, mainRecipeId));
+    const [mainRecipe] = await db
+      .select(recipeWithOwnerState)
+      .from(recipes)
+      .where(eq(recipes.id, mainRecipeId));
 
     // #32: the AI sees the recipe's content; a recipe the caller may not read answers as nonexistent.
     if (!mainRecipe || !canViewRecipe(mainRecipe, viewer)) {

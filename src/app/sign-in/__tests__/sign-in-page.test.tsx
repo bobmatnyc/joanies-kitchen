@@ -103,6 +103,12 @@ describe('SignInPage registration text (#22)', () => {
     expect(closed).toContain('Continue with Google');
   });
 
+  it('tells a suspended user so, with the contact address', async () => {
+    const out = await html({ error: 'AccountSuspended' });
+    expect(out).toContain('This account is suspended.');
+    expect(out).toContain('mailto:');
+  });
+
   it.each([
     ['EmailNotVerified', 'Google has not verified the email address'],
     ['RegistrationClosed', 'has no account here'],

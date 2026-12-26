@@ -40,6 +40,7 @@ import { GET, POST } from '@/app/api/auth/[...nextauth]/route';
 import { accounts, users } from '@/lib/db/auth-schema';
 import * as schema from '@/lib/db/schema';
 import { favorites, userProfiles } from '@/lib/db/user-discovery-schema';
+import { liftSuspension, suspendUser } from '@/lib/suspension';
 
 interface Identity {
   sub: string;
@@ -201,7 +202,7 @@ beforeEach(async () => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   state.sessionUser = null;
   await client.exec(
-    'DELETE FROM favorites; DELETE FROM user_profiles; DELETE FROM recipes; DELETE FROM accounts; DELETE FROM users;'
+    'DELETE FROM user_suspensions; DELETE FROM favorites; DELETE FROM user_profiles; DELETE FROM recipes; DELETE FROM accounts; DELETE FROM users;'
   );
 });
 
@@ -325,6 +326,60 @@ describe('account takeover is refused (simulated Google)', () => {
     expect(await browser.signIn(other)).toBe('/sign-in?error=Configuration');
     expect(await count('accounts')).toBe(1);
     expect(await count('users')).toBe(1);
+  });
+});
+
+describe('a suspended user cannot sign in (#22, simulated Google)', () => {
+  const SUSPENDED = '/sign-in?error=AccountSuspended';
+
+  async function suspendAna(): Promise<string> {
+    await db.insert(users).values({ id: 'user_admin', email: 'boss@example.test', is_admin: true });
+    const { id } = await signedIn(ANA);
+    const outcome = await suspendUser({ actorId: 'user_admin', userId: id, reason: 'Spam' });
+    expect(outcome).toBe('suspended');
+    return id;
+  }
+
+  /** What the purge leaves of the account; the purge itself has its own test. */
+  const deleteAna = (id: string) =>
+    client.exec(`DELETE FROM users WHERE id = '${id}'`); // accounts follow by cascade
+
+  it('is refused, gets no session, and can sign in again after the lift', async () => {
+    const id = await suspendAna();
+    const browser = new Browser();
+    expect(await browser.signIn(ANA)).toBe(SUSPENDED);
+    expect(await browser.session()).toBeNull();
+    // By user id alone: Google reports another email and the stored hashes are gone.
+    await client.exec('UPDATE user_suspensions SET google_id_hash = NULL, email_hash = NULL');
+    expect(await browser.signIn({ ...ANA, email: 'ana-new@example.test' })).toBe(SUSPENDED);
+    // Someone else is not affected.
+    expect(await signedIn({ ...ANA, sub: 'google-bo', email: 'bo@example.test' })).toBeTruthy();
+
+    const { rows } = await client.query<{ id: string }>('SELECT id FROM user_suspensions');
+    await liftSuspension({ actorId: 'user_admin', suspensionId: rows[0].id, reason: 'Mistake' });
+    expect(await signedIn(ANA)).toMatchObject({ id });
+  });
+
+  it.each([
+    ['the same identity', ANA],
+    [
+      'the email in other letter case, new Google account',
+      { ...ANA, sub: 'new', email: 'ANA@Example.TEST' },
+    ],
+    ['the same Google account, new email', { ...ANA, email: 'ana-new@example.test' }],
+  ])('is refused after deleting the account: %s', async (_label, identity) => {
+    await deleteAna(await suspendAna());
+    expect(await new Browser().signIn(identity)).toBe(SUSPENDED);
+    expect(await count('users')).toBe(1);
+  });
+
+  it('is refused also with a pending deletion or as a listed admin email', async () => {
+    const id = await suspendAna();
+    vi.stubEnv('AUTH_ADMIN_EMAILS', ANA.email);
+    expect(await new Browser().signIn(ANA)).toBe(SUSPENDED);
+    vi.stubEnv('AUTH_ADMIN_EMAILS', '');
+    await client.exec(`UPDATE users SET deletion_requested_at = now() WHERE id = '${id}'`);
+    expect(await new Browser().signIn(ANA)).toBe(SUSPENDED);
   });
 });
 

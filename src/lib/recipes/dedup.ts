@@ -20,7 +20,7 @@
 import { and, asc, eq, isNull, or, sql } from 'drizzle-orm';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import { recipes } from '@/lib/db/schema';
-import { isPublicRecipe } from '@/lib/recipe-public';
+import { isPublicRecipe, ownerSuspended } from '@/lib/recipe-public';
 
 /** Query parameters that only track a visit; they never select a different page. */
 const TRACKING_PARAMS = new Set(['fbclid', 'gclid']);
@@ -132,6 +132,8 @@ export interface ExistingRecipeRef {
   user_id?: string | null;
   is_public?: boolean | null;
   moderation_status?: string | null;
+  is_system_recipe?: boolean | null;
+  owner_suspended?: boolean;
 }
 
 export interface DuplicateMatch extends ExistingRecipeRef {
@@ -232,6 +234,8 @@ export async function findDuplicateRecipe(
       user_id: recipes.user_id,
       is_public: recipes.is_public,
       moderation_status: recipes.moderation_status,
+      is_system_recipe: recipes.is_system_recipe,
+      owner_suspended: ownerSuspended,
     })
     .from(recipes)
     .where(and(isNull(recipes.deleted_at), visible, sql`lower(${recipes.source}) ~ ${hostPattern}`))
@@ -255,6 +259,8 @@ export function isDisclosableDuplicate(match: DuplicateMatch, callerId: string):
       is_public: match.is_public ?? null,
       moderation_status: match.moderation_status,
       deleted_at: null, // every match is a live row
+      is_system_recipe: match.is_system_recipe,
+      owner_suspended: match.owner_suspended ?? true,
     })
   );
 }
