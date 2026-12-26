@@ -38,6 +38,7 @@ import {
   updateShoppingListSchema,
   validateInput,
 } from '@/lib/meals/validation';
+import { reserveMemberUsage } from '@/lib/rate-limit/member-limits';
 import { paidCallRefusal, rateLimitRefusal } from '@/lib/rate-limit/refusal';
 import { recipeWithOwnerState } from '@/lib/recipe-public';
 import { toPublicRecipe } from '@/lib/recipe-public-shape';
@@ -48,6 +49,7 @@ import {
   recipeVisibilityCondition,
 } from '@/lib/recipe-visibility';
 import { getSessionUserId } from '@/lib/session-user';
+import { userNotSuspended } from '@/lib/suspension/check';
 import { toErrorMessage } from '@/lib/utils/error-handling';
 import {
   consolidateShoppingListItems,
@@ -634,6 +636,9 @@ export async function generateShoppingList(data: unknown) {
         !nonPurchaseableIngredients.some((ni) => ni.name.toLowerCase() === item.name.toLowerCase())
     );
 
+    const usage = await reserveMemberUsage('shopping-list', userId);
+    if (usage.refusal) return usage.refusal;
+
     // #225: a new list owned by the caller (never the meal owner), refused in the
     // insert statement itself for an account pending deletion, as #217.
     const guarded = await insertUnlessPendingDeletion(
@@ -648,10 +653,12 @@ export async function generateShoppingList(data: unknown) {
       userId
     );
     if (!guarded.allowed) {
+      await usage.release();
       return pendingDeletionRefusal('generate shopping lists');
     }
     const newShoppingList = guarded.row;
 
+    revalidatePath('/shopping-lists');
     revalidatePath('/meals');
     revalidatePath(`/meals/${mealId}`);
     return { success: true, data: newShoppingList };
@@ -721,7 +728,13 @@ export async function updateShoppingList(id: unknown, updates: unknown) {
         ...validatedUpdates,
         updated_at: new Date(),
       })
-      .where(and(eq(shoppingLists.id, validatedId), eq(shoppingLists.user_id, userId)))
+      .where(
+        and(
+          eq(shoppingLists.id, validatedId),
+          eq(shoppingLists.user_id, userId),
+          userNotSuspended(userId) // #22
+        )
+      )
       .returning();
 
     if (!updatedList) {
@@ -729,6 +742,8 @@ export async function updateShoppingList(id: unknown, updates: unknown) {
     }
 
     revalidatePath('/meals');
+    revalidatePath('/shopping-lists');
+    revalidatePath(`/shopping-lists/${validatedId}`);
     return { success: true, data: updatedList };
   } catch (error) {
     console.error('Failed to update shopping list:', error);
@@ -1108,18 +1123,29 @@ export async function generateShoppingListFromCollection(data: unknown) {
         !nonPurchaseableIngredients.some((ni) => ni.name.toLowerCase() === item.name.toLowerCase())
     );
 
-    // Create shopping list
-    const [newShoppingList] = await db
-      .insert(shoppingLists)
-      .values({
+    const usage = await reserveMemberUsage('shopping-list', userId);
+    if (usage.refusal) return usage.refusal;
+
+    // Refused in the insert statement itself for a suspended account (#22) or one
+    // pending deletion, as `generateShoppingList`.
+    const guarded = await insertUnlessPendingDeletion(
+      shoppingLists,
+      {
         user_id: userId,
         meal_id: null, // No associated meal for collection-based shopping lists
         name: `${collection.name} - Shopping List`,
         items: JSON.stringify(purchaseableItems),
         status: 'draft',
-      })
-      .returning();
+      },
+      userId
+    );
+    if (!guarded.allowed) {
+      await usage.release();
+      return pendingDeletionRefusal('generate shopping lists');
+    }
+    const newShoppingList = guarded.row;
 
+    revalidatePath('/shopping-lists');
     revalidatePath('/collections');
     revalidatePath(`/collections/${collection.user_id}/${collection.slug}`);
     return { success: true, data: newShoppingList };

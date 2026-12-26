@@ -104,7 +104,8 @@ export const ShoppingListItemSchema = z.object({
   quantity: z.number().nonnegative('Quantity must be non-negative'),
   unit: z.string(),
   category: z.string(),
-  estimated_price: z.number().nonnegative().optional(),
+  // The v1 API stores a decimal string; coerce so such a list still opens.
+  estimated_price: z.coerce.number().nonnegative().optional(),
   checked: z.boolean(),
   from_recipes: z.array(z.string()),
   notes: z.string().optional(),

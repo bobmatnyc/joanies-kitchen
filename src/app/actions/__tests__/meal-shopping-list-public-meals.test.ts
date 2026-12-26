@@ -68,6 +68,7 @@ import {
 import type { RouteContext } from '@/lib/api-auth/types';
 import { users } from '@/lib/db/auth-schema';
 import * as schema from '@/lib/db/schema';
+import { usageCounters } from '@/lib/db/usage-counters-schema';
 import { createVisibilityDb } from './recipe-visibility-db';
 
 let client: PGlite;
@@ -99,6 +100,7 @@ beforeAll(async () => {
       schema.mealRecipes,
       schema.shoppingLists,
       schema.ingredients,
+      usageCounters, // new lists are counted per user
     ],
     schema,
     { constraints: true }
@@ -113,7 +115,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  await client.exec(`DELETE FROM shopping_lists; DELETE FROM meal_recipes; DELETE FROM meals;
+  await client.exec(`DELETE FROM usage_counters; DELETE FROM shopping_lists; DELETE FROM meal_recipes; DELETE FROM meals;
     DELETE FROM recipes; DELETE FROM ingredients; DELETE FROM users;`);
   await rows(
     `INSERT INTO users (id, name, email, deletion_requested_at) VALUES

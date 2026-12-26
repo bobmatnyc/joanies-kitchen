@@ -33,7 +33,7 @@ export default async function CollectionDetailPage({ params }: CollectionDetailP
       <div className="max-w-7xl mx-auto px-4 py-8">
         {/* Collection Header */}
         <div className="bg-white rounded-lg shadow-sm p-6 mb-8">
-          <div className="flex items-start justify-between mb-4">
+          <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between mb-4">
             <div className="flex-1">
               <div className="flex items-center gap-2 mb-2">
                 <h1 className="text-3xl font-bold text-gray-900">{collection.name}</h1>
@@ -63,7 +63,7 @@ export default async function CollectionDetailPage({ params }: CollectionDetailP
               </div>
             </div>
 
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {isOwner && (
                 <Button variant="outline" size="sm">
                   <Edit className="w-4 h-4 mr-2" />
@@ -75,6 +75,11 @@ export default async function CollectionDetailPage({ params }: CollectionDetailP
                 collectionName={collection.name}
                 recipeCount={collection.recipe_count}
               />
+              {userId && (
+                <Button asChild variant="outline" className="min-h-[44px] font-ui">
+                  <Link href="/shopping-lists">My shopping lists</Link>
+                </Button>
+              )}
             </div>
           </div>
         </div>

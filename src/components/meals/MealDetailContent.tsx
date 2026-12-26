@@ -3,6 +3,7 @@
 import { Clock, DollarSign, Edit, ShoppingCart, Users, Utensils } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { generateShoppingList } from '@/app/actions/meals';
@@ -72,6 +73,7 @@ export function MealDetailContent({
   initialMeal,
   initialShoppingList,
 }: MealDetailContentProps) {
+  const router = useRouter();
   const userId = useSessionUser().user?.id ?? null;
   const [meal, setMeal] = useState<MealWithRecipes | GuestMealWithRecipes | null>(
     initialMeal || null
@@ -222,6 +224,7 @@ export function MealDetailContent({
       if (result.success && result.data) {
         setShoppingList(result.data);
         toast.success('Shopping list generated!');
+        router.push(`/shopping-lists/${result.data.id}`);
       } else {
         toast.error(result.error || 'Failed to generate shopping list');
       }
@@ -472,8 +475,16 @@ export function MealDetailContent({
 
       {/* Shopping list section */}
       <div id="shopping-list" className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-2xl font-heading text-jk-olive">Shopping List</h2>
+          {/* A guest list lives in this browser only and has no page of its own. */}
+          {shoppingList && 'user_id' in shoppingList && (
+            <Button asChild variant="outline" className="min-h-[44px] font-ui">
+              <Link href={`/shopping-lists/${shoppingList.id}`}>
+                Open this list on its own page
+              </Link>
+            </Button>
+          )}
           {!shoppingList && (
             <Button
               onClick={handleGenerateShoppingList}

@@ -1,0 +1,300 @@
+// @vitest-environment node
+/**
+ * V1.1 shopping list pages: only the owner reads or writes a list, ticks are
+ * stored, and new lists are counted per user. Real pages, server actions,
+ * suspension read and limits against PGlite; only the Auth.js cookie is faked.
+ */
+
+import type { PGlite } from '@electric-sql/pglite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const state = vi.hoisted(() => ({
+  db: undefined as unknown,
+  userId: null as string | null,
+  beforeUpdate: null as (() => Promise<unknown>) | null,
+}));
+
+vi.mock('@/auth', () => ({
+  auth: async () => (state.userId ? { user: { id: state.userId } } : null),
+}));
+vi.mock('@/lib/auth-env', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth-env')>()),
+  isAuthConfigured: () => true,
+}));
+vi.mock('@/lib/auth-users', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth-users')>()),
+  getUserAdminFlag: async () => false,
+}));
+vi.mock('@/lib/db', () => ({
+  get db() {
+    return state.db;
+  },
+}));
+vi.mock('next/cache', () => ({
+  revalidatePath: vi.fn(),
+  revalidateTag: vi.fn(),
+  unstable_cache: (fn: unknown) => fn,
+}));
+vi.mock('next/navigation', () => ({
+  notFound: () => {
+    throw new Error('NOT_FOUND');
+  },
+  redirect: (url: string) => {
+    throw new Error(`REDIRECT:${url}`);
+  },
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
+
+import { renderToStaticMarkup } from 'react-dom/server';
+import {
+  generateShoppingList,
+  generateShoppingListFromCollection,
+  updateShoppingList,
+} from '@/app/actions/meals';
+import { setShoppingListItemsChecked } from '@/app/actions/shopping-lists';
+import ShoppingListPage from '@/app/shopping-lists/[id]/page';
+import ShoppingListsPage from '@/app/shopping-lists/page';
+import { users } from '@/lib/db/auth-schema';
+import * as schema from '@/lib/db/schema';
+import { usageCounters } from '@/lib/db/usage-counters-schema';
+import { collectionRecipes, collections } from '@/lib/db/user-discovery-schema';
+import { MEMBER_LIMITS } from '@/lib/rate-limit/limits';
+import { createVisibilityDb } from './recipe-visibility-db';
+
+const OWNER = 'user_owner';
+const OTHER = 'user_other';
+const LIST = 'cccccccc-0000-4000-8000-000000000001';
+const MISSING = 'cccccccc-0000-4000-8000-000000000009';
+const MEAL = '22222222-0000-4000-8000-000000000001';
+const COLLECTION = '33333333-0000-4000-8000-000000000001';
+const FLOUR = { index: 0, name: 'flour' };
+const MILK = { index: 1, name: 'milk' };
+
+let client: PGlite;
+
+const item = (name: string) => ({
+  name,
+  quantity: 1,
+  unit: 'cup',
+  category: 'other',
+  checked: false,
+  from_recipes: [],
+});
+const rows = async (query: string, params: unknown[] = []) =>
+  (await client.query(query, params)).rows as Record<string, unknown>[];
+const stored = async () => {
+  const [row] = await rows('SELECT items FROM shopping_lists WHERE id = $1', [LIST]);
+  return JSON.parse(String(row.items)).map((i: { checked: boolean }) => i.checked) as boolean[];
+};
+const openPage = (id = LIST) => ShoppingListPage({ params: Promise.resolve({ id }) });
+const tick = (targets = [FLOUR], checked = true) =>
+  setShoppingListItemsChecked({ id: LIST, targets, checked });
+const suspend = (userId: string) =>
+  client.exec(`INSERT INTO user_suspensions (id, suspended_user_id, reason, suspended_at, suspended_by)
+    VALUES ('s1', '${userId}', 'spam', now(), 'admin')`);
+
+beforeAll(async () => {
+  const tables = { ...schema, users, usageCounters, collections, collectionRecipes };
+  const built = await createVisibilityDb(
+    [
+      users,
+      schema.recipes,
+      schema.meals,
+      schema.mealRecipes,
+      schema.shoppingLists,
+      schema.ingredients,
+      collections,
+      collectionRecipes,
+      usageCounters,
+    ],
+    tables,
+    { constraints: true }
+  );
+  client = built.client;
+  // Runs `beforeUpdate` once between an action's read and its write.
+  state.db = new Proxy(built.db, {
+    get(target, key) {
+      const value = Reflect.get(target, key);
+      if (key !== 'update' || !state.beforeUpdate) {
+        return typeof value === 'function' ? value.bind(target) : value;
+      }
+      const race = state.beforeUpdate;
+      state.beforeUpdate = null;
+      return (table: never) => ({
+        set: (values: never) => ({
+          where: (condition: never) => ({
+            returning: async (fields: never) => {
+              await race();
+              return target.update(table).set(values).where(condition).returning(fields);
+            },
+          }),
+        }),
+      });
+    },
+  });
+});
+
+afterAll(async () => {
+  await client?.close();
+});
+
+beforeEach(async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  await client.exec(`DELETE FROM usage_counters; DELETE FROM shopping_lists; DELETE FROM meals;
+    DELETE FROM collections; DELETE FROM user_suspensions; DELETE FROM users;
+    INSERT INTO users (id, name, email) VALUES
+      ('${OWNER}', 'O', 'o@x.test'), ('${OTHER}', 'T', 't@x.test');
+    INSERT INTO meals (id, user_id, name, is_public) VALUES ('${MEAL}', '${OWNER}', 'Dinner', true);
+    INSERT INTO collections (id, user_id, name, slug, is_public)
+      VALUES ('${COLLECTION}', '${OWNER}', 'Soups', 'soups', true);`);
+  await rows(
+    `INSERT INTO shopping_lists (id, user_id, meal_id, name, items, status)
+     VALUES ($1, $2, $3, 'Secret feast list', $4, 'draft')`,
+    [LIST, OWNER, MEAL, JSON.stringify([item('flour'), item('milk')])]
+  );
+  state.userId = OWNER;
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  state.beforeUpdate = null;
+});
+
+describe('/shopping-lists/[id]', () => {
+  it('the owner opens the list', async () => {
+    expect(renderToStaticMarkup(await openPage())).toContain('Secret feast list');
+  });
+
+  it.each([
+    ["another user's list", OTHER, LIST],
+    ['a missing list', OWNER, MISSING],
+    ['a malformed id', OWNER, 'not-an-id'],
+  ])('%s is not found', async (_, user, id) => {
+    state.userId = user;
+    await expect(openPage(id)).rejects.toThrow('NOT_FOUND');
+  });
+
+  it('a signed-out visitor goes to sign-in, for an existing and a missing list alike', async () => {
+    state.userId = null;
+    for (const id of [LIST, MISSING]) {
+      await expect(openPage(id)).rejects.toThrow(
+        `REDIRECT:/sign-in?callbackUrl=${encodeURIComponent(`/shopping-lists/${id}`)}`
+      );
+    }
+  });
+
+  it('a database failure is an error, not "not found"', async () => {
+    await client.exec('ALTER TABLE shopping_lists RENAME TO shopping_lists_gone;');
+    try {
+      const error = await openPage().then(
+        () => null,
+        (e: Error) => e
+      );
+      expect(error).toBeInstanceOf(Error);
+      expect(error?.message).not.toBe('NOT_FOUND');
+    } finally {
+      await client.exec('ALTER TABLE shopping_lists_gone RENAME TO shopping_lists;');
+    }
+  });
+});
+
+describe('/shopping-lists', () => {
+  it('shows the owner their lists, each linked to its own address', async () => {
+    const html = renderToStaticMarkup(await ShoppingListsPage());
+    expect(html).toContain(`href="/shopping-lists/${LIST}"`);
+    expect(html).toContain('0 of 2 items ticked');
+  });
+
+  it('shows another user the empty state and none of the owner lists', async () => {
+    state.userId = OTHER;
+    const html = renderToStaticMarkup(await ShoppingListsPage());
+    expect(html).toContain('No shopping lists yet');
+    expect(html).not.toContain('Secret feast list');
+  });
+
+  it('sends a signed-out visitor to sign-in', async () => {
+    state.userId = null;
+    await expect(ShoppingListsPage()).rejects.toThrow('REDIRECT:/sign-in');
+  });
+});
+
+describe('setShoppingListItemsChecked', () => {
+  it('stores a tick, and the page and the overview read it back', async () => {
+    expect(await tick()).toEqual({ success: true });
+    expect(await stored()).toEqual([true, false]);
+    expect(renderToStaticMarkup(await openPage())).toContain('1 of 2 items ticked');
+    expect(renderToStaticMarkup(await ShoppingListsPage())).toContain('1 of 2 items ticked');
+
+    expect(await tick([FLOUR], false)).toEqual({ success: true });
+    expect(await stored()).toEqual([false, false]);
+  });
+
+  it('keeps a tick another tab saves between the read and the write', async () => {
+    state.beforeUpdate = () => tick([MILK]);
+    expect(await tick([FLOUR])).toEqual({ success: true });
+    expect(await stored()).toEqual([true, true]);
+  });
+
+  it('refuses a position that now holds another item', async () => {
+    expect(await tick([{ index: 1, name: 'flour' }])).toMatchObject({ success: false });
+    expect(await stored()).toEqual([false, false]);
+  });
+
+  it.each([
+    ['another user', OTHER, 'Shopping list not found'],
+    ['a signed-out visitor', null, 'Unauthorized'],
+  ])('%s writes nothing', async (_, user, error) => {
+    state.userId = user;
+    expect(await tick()).toMatchObject({ success: false, error });
+    expect(await updateShoppingList(LIST, { name: 'Taken' })).toMatchObject({
+      success: false,
+      error,
+    });
+    expect(await rows('SELECT name FROM shopping_lists')).toEqual([{ name: 'Secret feast list' }]);
+    expect(await stored()).toEqual([false, false]);
+  });
+
+  it('a suspended owner writes nothing', async () => {
+    await suspend(OWNER);
+    expect(await tick()).toMatchObject({ success: false, error: 'Unauthorized' });
+    expect(await stored()).toEqual([false, false]);
+  });
+
+  it.each([
+    ['a tick', () => tick()],
+    ['a list update', () => updateShoppingList(LIST, { status: 'completed' })],
+  ])('a suspension that lands during %s stops the write', async (_, write) => {
+    state.beforeUpdate = () => suspend(OWNER);
+    expect(await write()).toMatchObject({ success: false });
+    expect(await rows('SELECT status FROM shopping_lists')).toEqual([{ status: 'draft' }]);
+    expect(await stored()).toEqual([false, false]);
+  });
+});
+
+describe.each([
+  ['a meal', () => generateShoppingList({ mealId: MEAL })],
+  ['a collection', () => generateShoppingListFromCollection({ mealId: COLLECTION })],
+])('a new list from %s', (_, generate) => {
+  it('belongs to the caller and opens at its own address', async () => {
+    state.userId = OTHER;
+    const result = await generate();
+    if (!result.success || !('data' in result) || !result.data) throw new Error('no list made');
+    expect(result.data.user_id).toBe(OTHER);
+    await expect(openPage(result.data.id)).resolves.toBeTruthy();
+  });
+
+  it('is refused over the member limit', async () => {
+    const hourly = MEMBER_LIMITS['shopping-list'].rules[1].limit;
+    for (let i = 0; i < hourly; i++) expect((await generate()).success).toBe(true);
+    expect(await generate()).toMatchObject({ success: false, errorCode: 'RATE_LIMITED' });
+    expect(await rows('SELECT count(*)::int AS n FROM shopping_lists')).toEqual([
+      { n: hourly + 1 },
+    ]);
+  });
+
+  it('is refused for a suspended user', async () => {
+    await suspend(OWNER);
+    expect(await generate()).toMatchObject({ success: false });
+    expect(await rows('SELECT count(*)::int AS n FROM shopping_lists')).toEqual([{ n: 1 }]);
+  });
+});

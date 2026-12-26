@@ -55,17 +55,15 @@ export const MealCard = memo(function MealCard({ meal }: MealCardProps) {
       setIsGenerating(true);
       const result = await generateShoppingList({ mealId: meal.id });
 
-      if (result.success) {
+      if (result.success && result.data) {
         toast.success('Shopping list generated!');
-        // Use slug for navigation if available, fallback to ID
-        const mealPath = meal.slug || meal.id;
-        router.push(`/meals/${mealPath}#shopping-list`);
+        router.push(`/shopping-lists/${result.data.id}`);
       } else {
         toast.error(result.error || 'Failed to generate shopping list');
       }
       setIsGenerating(false);
     },
-    [meal.id, meal.slug, router]
+    [meal.id, router]
   );
 
   return (

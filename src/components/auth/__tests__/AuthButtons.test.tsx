@@ -82,6 +82,13 @@ describe('AuthButtons', () => {
     expect(screen.queryAllByRole('link', { name: /admin dashboard/i })).toHaveLength(count);
   });
 
+  it('signed in: the menu links to My Shopping Lists', () => {
+    openMenu(ADA);
+    expect(screen.getByRole('link', { name: 'My Shopping Lists' }).getAttribute('href')).toBe(
+      '/shopping-lists'
+    );
+  });
+
   it.each([
     ['Ada Lovelace', 'ada@x.test', 'Ada Lovelace'],
     [null, 'ada@x.test', 'ada@x.test'],

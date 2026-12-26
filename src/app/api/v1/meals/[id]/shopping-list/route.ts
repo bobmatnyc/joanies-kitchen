@@ -17,6 +17,7 @@ import type { RouteContext } from '@/lib/api-auth/types';
 import { db } from '@/lib/db';
 import { shoppingLists } from '@/lib/db/schema';
 import { isSessionRequiredRefusal } from '@/lib/meals/session-required';
+import { isRateLimitRefusal, refusalResponse } from '@/lib/rate-limit/refusal';
 import { mealErrorMessage, mealSessionRequiredResponse } from '../../error-body';
 
 /**
@@ -204,6 +205,7 @@ export const POST = requireScopes(
       if (!result.success) {
         // #253: no session user (API-key-only caller) is 401, not 500.
         if (isSessionRequiredRefusal(result)) return mealSessionRequiredResponse();
+        if (isRateLimitRefusal(result)) return refusalResponse(result); // 429 or 503
         // #225: a pending-deletion refusal is 403 (nothing was written); a meal
         // the caller cannot reach is 404; anything else stays 500.
         const status = isPendingDeletionRefusal(result)
