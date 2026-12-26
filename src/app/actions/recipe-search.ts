@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 import { isPendingDeletionRefusal } from '@/lib/account-deletion/guarded-insert';
+import { assertComplete } from '@/lib/ai/cut-off';
 import { getOpenRouterClient, MODELS } from '@/lib/ai/openrouter-server';
 import { requireAuth } from '@/lib/auth-guard';
 import { paidCallRefusal, rateLimitRefusal } from '@/lib/rate-limit/refusal';
@@ -231,6 +232,7 @@ Return the recipe in this exact JSON format:
       max_tokens: 2000,
     });
 
+    assertComplete(completion); // jk-T0g: the catch below reports it
     const content = completion.choices[0]?.message?.content;
     if (!content) {
       throw new Error('Could not extract recipe from URL');

@@ -10,6 +10,7 @@
  * `src/app/actions/__tests__/recipe-discovery-int-fields.test.ts`
  */
 
+import { assertComplete } from '@/lib/ai/cut-off';
 import { extractFirstJsonObject } from '@/lib/ai/extract-first-json';
 import { getOpenRouterClient, MODELS } from '@/lib/ai/openrouter-server';
 import { searchRecipes as braveSearchRecipes } from '@/lib/brave-search';
@@ -199,6 +200,7 @@ Set confidenceScore (0.0-1.0) based on:
       temperature: 0.2,
       max_tokens: 2000,
     });
+    assertComplete(response); // jk-T0g: the catch below reports it; nothing is saved
 
     const content = response.choices[0]?.message?.content;
     if (!content) {

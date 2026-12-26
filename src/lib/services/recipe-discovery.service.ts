@@ -109,7 +109,9 @@ export class RecipeDiscoveryService {
       console.log(`[RecipeDiscovery] Harvesting child links from listicle: ${listicleUrl}`);
 
       // #57: daily cost ceiling hard stop before the paid call.
-      await assertWithinDailyCap();
+      const ticket = await assertWithinDailyCap({
+        call: { provider: 'firecrawl', operation: 'scrape', units: 5 },
+      });
       const response = await fetch('https://api.firecrawl.dev/v1/scrape', {
         method: 'POST',
         headers: {
@@ -136,7 +138,7 @@ export class RecipeDiscoveryService {
           links?: string[];
         };
       };
-      await trackCost({ provider: 'firecrawl', operation: 'scrape', units: 1 });
+      await trackCost({ provider: 'firecrawl', operation: 'scrape', units: 1, ticket });
 
       const links: string[] = data?.data?.links ?? [];
       if (links.length === 0) {
@@ -303,7 +305,9 @@ export class RecipeDiscoveryService {
   ): Promise<Omit<DiscoveredRecipeUrl, 'searchQuery'>[]> {
     const { maxResults, searchDepth, includeDomains = [] } = options;
     // #57: daily cost ceiling hard stop before the paid call; outside the retry loop.
-    await assertWithinDailyCap();
+    const ticket = await assertWithinDailyCap({
+      call: { provider: 'tavily', operation: `search.${searchDepth}` },
+    });
     let lastError: Error | null = null;
 
     for (let attempt = 1; attempt <= this.maxRetries; attempt++) {
@@ -335,7 +339,7 @@ export class RecipeDiscoveryService {
         }
 
         const data: TavilyApiResponse = await response.json();
-        await trackCost({ provider: 'tavily', operation: `search.${searchDepth}` });
+        await trackCost({ provider: 'tavily', operation: `search.${searchDepth}`, ticket });
 
         // Pass through listicle/hub pages (they are handled by discoverRecipeUrls),
         // filtering only truly invalid URLs (blocked domains, promo pages, etc.)

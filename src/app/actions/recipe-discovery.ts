@@ -131,8 +131,6 @@ async function saveDiscoveredRecipe(
     embeddingResult = null;
   }
 
-  await assertMemberLimit('new-recipe', userId); // jk-T0f
-
   // Step 5: Save recipe with provenance
   // #220: refused in the insert statement itself for an account pending deletion; the
   // embedding row below is written only when the recipe landed.
@@ -263,6 +261,10 @@ export async function discoverRecipes(
   const discoveredRecipes: ViewerRecipe[] = [];
 
   try {
+    // jk-T0f: a recipe is counted before the paid steps that lead to it; this one is the first.
+    await assertMemberLimit('new-recipe', userId);
+    let counted = true;
+
     // Step 1: Search for recipe URLs
     console.log('Step 1: Searching for recipes...');
     const searchResults = await discoverRecipeUrls(query, { ...options, maxResults });
@@ -295,6 +297,9 @@ export async function discoverRecipes(
           skipAsDuplicate(result.url, urlDup);
           continue;
         }
+
+        if (!counted) await assertMemberLimit('new-recipe', userId); // jk-T0f
+        counted = false;
 
         // Step 2: Extract & validate recipe
         const extraction = await extractAndValidateRecipe(result.url, result.title);
@@ -446,6 +451,8 @@ export async function discoverRecipeFromUrl(url: string): Promise<{
         ? { success: true, recipe: dup.recipe, duplicateOf: dup.recipe.id }
         : { success: false, ...dup.refusal };
     }
+
+    await assertMemberLimit('new-recipe', userId); // jk-T0f: before the paid steps
 
     // Extract and validate
     const extraction = await extractAndValidateRecipe(url, 'Manual URL');

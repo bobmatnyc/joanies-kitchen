@@ -127,7 +127,12 @@ export async function getMultipleIngredientSubstitutions(
     console.error('Error getting multiple ingredient substitutions:', error);
     // #57: the daily cost ceiling returns its typed code.
     if (isPaidCallBlocked(error)) {
-      return { success: false, error: error.message, errorCode: error.code };
+      return {
+        success: false,
+        error: error.message,
+        errorCode: error.code,
+        retryAfterSec: error.retryAfterSec, // jk-T0g
+      };
     }
     return {
       success: false,

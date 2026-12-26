@@ -66,6 +66,7 @@ async function generateWithOpenRouter(params: {
     model: params.model,
     messages: params.messages as any,
     temperature: params.temperature,
+    max_tokens: 16_384, // jk-T0g: admin work on a whole recipe needs more than the default
   });
 
   return response.choices[0]?.message?.content || '';

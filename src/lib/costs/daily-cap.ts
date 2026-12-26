@@ -10,10 +10,15 @@
  * `[ALERT:cost-ceiling]` error per threshold per UTC day, deduped through
  * `usage_counters`; if that dedupe write fails the alert is still logged.
  *
+ * jk-T0g: for a member or visitor the guard also reserves the call's estimated cost
+ * from that caller's share (`member-budget.ts`) and refuses with `AI_BUDGET_REACHED`
+ * when it does not fit. Pass the returned ticket to `trackCost` to correct it.
+ *
  * Known limits (#57): spend can undercount, because `trackCost` fails open and
  * a lost ledger write is invisible to this sum. Concurrent callers can also
  * overshoot the cap slightly: the check runs before the spend is booked
  * (check-then-spend race), so calls in flight at the crossing all proceed.
+ * Member calls are bounded by their reservations; crawl and admin calls are not.
  * Test: `src/lib/costs/__tests__/daily-cap.test.ts`
  */
 
@@ -25,6 +30,11 @@ import {
   type UsageDb,
   utcDayStart,
 } from '@/lib/rate-limit/counter';
+import { AI_REQUEST_LIMITS, MEMBER_AI_BUDGET } from '@/lib/rate-limit/limits';
+import { withRetryAfter } from '@/lib/rate-limit/retry-message';
+import { type BudgetRefusal, reserveSpend, type SpendReservation } from './member-budget';
+import { currentSpender } from './spender';
+import { resolveCost, type TrackCostInput } from './tracker';
 
 /** #57: owner ruling D7c. */
 export const DAILY_COST_CAP_USD = 10;
@@ -35,12 +45,21 @@ export const COST_ALERT_THRESHOLDS = [0.8, 1] as const;
 /** #57: stable log tag for #55 monitoring. */
 export const COST_ALERT_TAG = '[ALERT:cost-ceiling]';
 
-export type PaidCallBlockedCode = 'COST_CAP_REACHED' | 'COST_GUARD_UNAVAILABLE';
+/** jk-T0g: `AI_BUDGET_REACHED` is a member's or the members' share; it carries a retry time. */
+export type PaidCallBlockedCode =
+  | 'COST_CAP_REACHED'
+  | 'COST_GUARD_UNAVAILABLE'
+  | 'AI_BUDGET_REACHED'
+  | 'AI_INPUT_TOO_LONG';
 
 /** Thrown before a paid call that the daily ceiling forbids. */
 export class PaidCallBlockedError extends Error {
   readonly code: PaidCallBlockedCode;
-  constructor(code: PaidCallBlockedCode, message: string) {
+  constructor(
+    code: PaidCallBlockedCode,
+    message: string,
+    readonly retryAfterSec?: number
+  ) {
     super(message);
     this.name = 'PaidCallBlockedError';
     this.code = code;
@@ -54,6 +73,32 @@ export function isPaidCallBlocked(error: unknown): error is PaidCallBlockedError
 export interface DailyCapOptions {
   db?: UsageDb;
   now?: Date;
+  /** The flat-rate operation about to run; its rate is the estimate. */
+  call?: Pick<TrackCostInput, 'provider' | 'operation' | 'units'>;
+  /** Estimated cost of the call, when no flat rate applies. */
+  estimateUsd?: number;
+  /** Text sent to a model, in UTF-8 bytes; limited for members and visitors. */
+  inputBytes?: number;
+}
+
+/** What a paid call holds between the guard and `trackCost`. */
+export interface PaidCallTicket extends SpendReservation {
+  /** Today's booked spend when the guard ran. */
+  spentUsd: number;
+}
+
+function budgetRefusal(refusal: BudgetRefusal, now: Date): PaidCallBlockedError {
+  const dayEnd = utcDayStart(now).getTime() + 86_400_000;
+  const retryAfterSec = Math.max(1, Math.ceil((dayEnd - now.getTime()) / 1000));
+  const message =
+    refusal === 'user'
+      ? "You have used today's share of AI features."
+      : "Today's AI budget for members is used up.";
+  return new PaidCallBlockedError(
+    'AI_BUDGET_REACHED',
+    withRetryAfter(message, retryAfterSec),
+    retryAfterSec
+  );
 }
 
 /** Sum of ledger USD booked since midnight UTC of `now`. */
@@ -114,10 +159,13 @@ export async function maybeAlertCostThresholds(
  * Why: a hard stop must run before the paid call, not after it is billed.
  * What: throws `PaidCallBlockedError('COST_CAP_REACHED')` when today's spend is
  * at or above `DAILY_COST_CAP_USD`, and `('COST_GUARD_UNAVAILABLE')` when the
- * spend cannot be read. Returns today's spend otherwise.
+ * spend cannot be read or a member's cost cannot be reserved. jk-T0g: throws
+ * `('AI_BUDGET_REACHED')` when a member's share has no room for the estimate.
+ * Throws `('AI_INPUT_TOO_LONG')` when a member sends more text than one request may hold.
+ * Returns the ticket for `trackCost` otherwise.
  * Test: `the guard blocks at $10`, `the guard blocks when the spend query errors`
  */
-export async function assertWithinDailyCap(options: DailyCapOptions = {}): Promise<number> {
+export async function assertWithinDailyCap(options: DailyCapOptions = {}): Promise<PaidCallTicket> {
   const now = options.now ?? new Date();
   let db: UsageDb;
   let spend: number;
@@ -129,15 +177,42 @@ export async function assertWithinDailyCap(options: DailyCapOptions = {}): Promi
     console.error('[CostCap] spend query failed; blocking paid call:', error);
     throw new PaidCallBlockedError(
       'COST_GUARD_UNAVAILABLE',
-      'Paid call blocked: daily spend could not be verified'
+      'AI features are not available right now. Please try again in a few minutes.'
     );
   }
   await maybeAlertCostThresholds(db, spend, now);
   if (spend >= DAILY_COST_CAP_USD) {
     throw new PaidCallBlockedError(
       'COST_CAP_REACHED',
-      `Paid call blocked: daily cost ceiling of $${DAILY_COST_CAP_USD} reached`
+      "Today's AI budget is used up. Please try again tomorrow."
     );
   }
-  return spend;
+  // Outside the try below: an unknown flat rate is a coding error, not an outage.
+  const estimateUsd = options.call
+    ? resolveCost(options.call).usd
+    : (options.estimateUsd ?? MEMBER_AI_BUDGET.defaultCallUsd);
+  const inputTooLong = (options.inputBytes ?? 0) > AI_REQUEST_LIMITS.maxInputBytes;
+  let reserved: SpendReservation | BudgetRefusal | 'input';
+  try {
+    const spender = await currentSpender();
+    reserved =
+      inputTooLong && spender.kind === 'member'
+        ? 'input'
+        : await reserveSpend(db, spender, estimateUsd, now);
+  } catch (error) {
+    // jk-T0g: fail closed, as above; a cost that cannot be reserved is not spent.
+    console.error('[CostCap] cost reservation failed; blocking paid call:', error);
+    throw new PaidCallBlockedError(
+      'COST_GUARD_UNAVAILABLE',
+      'AI features are not available right now. Please try again in a few minutes.'
+    );
+  }
+  if (reserved === 'input') {
+    throw new PaidCallBlockedError(
+      'AI_INPUT_TOO_LONG',
+      'This text is too long for the AI to read. Shorten it, or paste only the recipe.'
+    );
+  }
+  if (typeof reserved === 'string') throw budgetRefusal(reserved, now);
+  return { spentUsd: spend, settle: reserved.settle };
 }

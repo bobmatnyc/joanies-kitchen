@@ -12,6 +12,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 const state = vi.hoisted(() => ({ db: undefined as unknown, userId: 'cook', isAdmin: false }));
 const parse = vi.hoisted(() => vi.fn());
+const steps = vi.hoisted(() => ({
+  discoverRecipeUrls: vi.fn(),
+  extractAndValidateRecipe: vi.fn(),
+  generateRecipeMetadata: vi.fn(),
+}));
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/session-user', () => ({
@@ -31,6 +36,7 @@ vi.mock('@/lib/cache', async (importOriginal) => ({
   invalidateRecipeById: vi.fn(),
 }));
 vi.mock('@/app/actions/favorites', () => ({ addFavorite: async () => ({ success: true }) }));
+vi.mock('@/lib/recipe-discovery-steps', () => steps);
 vi.mock('@/lib/ai/recipe-parser', () => ({
   parseRecipeWithAI: parse,
   parseRecipeFromImage: parse,
@@ -55,6 +61,7 @@ vi.mock('@/lib/api-auth/middleware', () => ({
 import { uploadRecipeWithAI } from '@/app/actions/ai-upload';
 import { rateRecipe } from '@/app/actions/rate-recipe';
 import { cloneRecipe } from '@/app/actions/recipe-cloning';
+import { discoverRecipeFromUrl, discoverRecipes } from '@/app/actions/recipe-discovery';
 import { importRecipeFromMarkdown, importRecipesFromMarkdown } from '@/app/actions/recipe-import';
 import { copyRecipeToCollection, createRecipe, updateRecipe } from '@/app/actions/recipes';
 import { addRecipeComment, forkRecipe, getRecipeComments } from '@/app/actions/social';
@@ -293,6 +300,17 @@ describe('one count for every way to create a recipe', () => {
     await useHour('new-recipe', 100);
     await uploadRecipeWithAI({ text: 'soup' });
     expect(parse).not.toHaveBeenCalled();
+  });
+
+  it('a refused discovery makes no paid search or extraction', async () => {
+    await useHour('new-recipe', 100);
+    for (const run of [
+      () => discoverRecipes('soup'),
+      () => discoverRecipeFromUrl('https://a.example/soup'),
+    ]) {
+      expect(await run()).toMatchObject({ success: false, errorCode: 'RATE_LIMITED' });
+    }
+    for (const step of Object.values(steps)) expect(step).not.toHaveBeenCalled();
   });
 
   it('a markdown batch keeps what it saved and stops at the limit', async () => {

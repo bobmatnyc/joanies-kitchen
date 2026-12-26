@@ -55,7 +55,10 @@ export async function scrapeRecipePage(url: string): Promise<ScrapeResponse> {
     // Firecrawl SDK v4.4.1 uses the new v1 API which returns Document directly
     // It throws errors on failure instead of returning {success: false}
     // #57: daily cost ceiling hard stop before the paid call.
-    await assertWithinDailyCap();
+    // jk-T0g: 5 credits is the most one scrape costs (stealth proxy).
+    const ticket = await assertWithinDailyCap({
+      call: { provider: 'firecrawl', operation: 'scrape', units: 5 },
+    });
     const result = (await client.scrape(url, {
       formats: ['markdown', 'html'],
       onlyMainContent: true,
@@ -64,6 +67,7 @@ export async function scrapeRecipePage(url: string): Promise<ScrapeResponse> {
     })) as any;
 
     await trackCost({
+      ticket,
       provider: 'firecrawl',
       operation: 'scrape',
       units: Number(result?.metadata?.creditsUsed) || 1,
@@ -121,7 +125,9 @@ export async function crawlChefRecipes(params: {
   try {
     // Start async crawl using v4 API
     // #57: daily cost ceiling hard stop before the paid call.
-    await assertWithinDailyCap();
+    const ticket = await assertWithinDailyCap({
+      call: { provider: 'firecrawl', operation: 'crawl', units: limit },
+    });
     const crawlJob = (await client.crawl(baseUrl, {
       limit,
       maxDiscoveryDepth: maxDepth,
@@ -144,6 +150,7 @@ export async function crawlChefRecipes(params: {
 
     // Firecrawl reports the credits a crawl consumed, including a failed one.
     await trackCost({
+      ticket,
       provider: 'firecrawl',
       operation: 'crawl',
       // 1 credit per crawled page when creditsUsed is absent.

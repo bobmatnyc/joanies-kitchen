@@ -288,7 +288,9 @@ export class RecipeExtractionService {
     seen?: FirecrawlSeen
   ): Promise<ScrapedRecipe | null> {
     // #57: daily cost ceiling hard stop before the paid call.
-    await assertWithinDailyCap();
+    const ticket = await assertWithinDailyCap({
+      call: { provider: 'firecrawl', operation: 'scrape', units: 5 },
+    });
     const result = (await this.firecrawl.scrape(url, {
       formats: ['markdown', 'html'],
       onlyMainContent: true,
@@ -298,6 +300,7 @@ export class RecipeExtractionService {
 
     const metadata = result.metadata as Record<string, unknown> | undefined;
     await trackCost({
+      ticket,
       provider: 'firecrawl',
       operation: 'scrape',
       units: Number(metadata?.creditsUsed) || 1,

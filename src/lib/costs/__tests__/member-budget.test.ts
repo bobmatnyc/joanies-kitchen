@@ -1,0 +1,309 @@
+// @vitest-environment node
+/** jk-T0g: shares of the daily AI budget over the real ledger and counters (PGlite). */
+
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import type { PGlite } from '@electric-sql/pglite';
+import type OpenAI from 'openai';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const state = vi.hoisted(() => ({
+  db: undefined as unknown,
+  dbDown: false,
+  userId: 'cook' as string | null,
+  admins: ['boss'],
+  /** Null means no request is being served. */
+  headers: new Headers() as Headers | null,
+}));
+
+vi.mock('next/headers', () => ({
+  headers: async () => {
+    if (!state.headers) throw new Error('`headers` was called outside a request scope.');
+    return state.headers;
+  },
+}));
+vi.mock('@/lib/session-user', () => ({ getSessionUserId: async () => state.userId }));
+vi.mock('@/lib/auth-users', () => ({
+  getUserAdminFlag: async (id: string) => state.admins.includes(id),
+}));
+vi.mock('@/lib/db', () => ({
+  get db() {
+    return state.db;
+  },
+}));
+vi.mock('@/lib/rate-limit/counter', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/rate-limit/counter')>()),
+  defaultUsageDb: async () => {
+    if (state.dbDown) throw new Error('storage down');
+    return state.db;
+  },
+}));
+
+import { createVisibilityDb } from '@/app/actions/__tests__/recipe-visibility-db';
+import {
+  assertWithinDailyCap,
+  DAILY_COST_CAP_USD,
+  DEFAULT_RUN_BUDGET_USD,
+  trackCost,
+  withChatCostTracking,
+  withSpendingUser,
+} from '@/lib/costs';
+import { crawlCostEvents } from '@/lib/db/autonomous-scraper-schema';
+import { usageCounters } from '@/lib/db/usage-counters-schema';
+import { MEMBER_AI_BUDGET } from '@/lib/rate-limit/limits';
+import { paidCallRefusal, refusalResponse } from '@/lib/rate-limit/refusal';
+import { estimateChatCostUsd } from '../llm-usage';
+
+const NOW = new Date('2026-12-26T18:00:00Z');
+const DAY = '2026-12-26T00:00:00Z';
+const { perUserUsd, allMembersUsd } = MEMBER_AI_BUDGET;
+
+let client: PGlite;
+
+const guard = (estimateUsd: number) => assertWithinDailyCap({ now: NOW, estimateUsd });
+const allowed = (results: PromiseSettledResult<unknown>[]) =>
+  results.filter((r) => r.status === 'fulfilled').length;
+
+/** Counted dollars per key: a member's key, or `all` for every member together. */
+async function counted(): Promise<Record<string, number>> {
+  const { rows } = await client.query<{ key: string; count: number }>(
+    `SELECT key, count FROM usage_counters WHERE bucket LIKE 'ai-spend:%'`
+  );
+  return Object.fromEntries(rows.map((r) => [r.key, r.count / 1_000_000]));
+}
+
+const use = (bucket: string, key: string, usd: number) =>
+  client.query(
+    'INSERT INTO usage_counters (bucket, key, window_start, count) VALUES ($1, $2, $3, $4)',
+    [`ai-spend:${bucket}`, key, DAY, Math.round(usd * 1_000_000)]
+  );
+
+beforeAll(async () => {
+  const tables = { crawlCostEvents, usageCounters };
+  const built = await createVisibilityDb(Object.values(tables), tables, { constraints: true });
+  client = built.client;
+  state.db = built.db;
+});
+afterAll(async () => {
+  vi.useRealTimers();
+  await client?.close();
+});
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+  await client.exec('DELETE FROM crawl_cost_events; DELETE FROM usage_counters;');
+  Object.assign(state, { dbDown: false, userId: 'cook', headers: new Headers() });
+  vi.stubEnv('CRON_SECRET', 'cron-secret');
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+});
+
+it('the members part leaves a whole crawl run free', () => {
+  expect(allMembersUsd + DEFAULT_RUN_BUDGET_USD).toBeLessThanOrEqual(DAILY_COST_CAP_USD);
+  expect(perUserUsd).toBeLessThan(allMembersUsd);
+});
+
+describe('a member share', () => {
+  it('counts the estimate before the call and the booked cost after it', async () => {
+    const ticket = await guard(0.5);
+    expect(await counted()).toEqual({ 'user:cook': 0.5, all: 0.5 });
+    await trackCost({ provider: 'openrouter', operation: 'chat:x', measuredUsd: 0.02, ticket });
+    expect(await counted()).toEqual({ 'user:cook': 0.02, all: 0.02 });
+    await ticket.settle(1); // a second correction has no effect
+    expect(await counted()).toEqual({ 'user:cook': 0.02, all: 0.02 });
+  });
+
+  it('counts a cost above the estimate in full', async () => {
+    await (await guard(0.1)).settle(2);
+    expect(await counted()).toEqual({ 'user:cook': 2, all: 2 });
+    await expect(guard(0.01)).rejects.toMatchObject({ code: 'AI_BUDGET_REACHED' });
+  });
+
+  it('refuses with the time to wait; another member can go on', async () => {
+    await use('user', 'user:cook', perUserUsd);
+    const error = await guard(0.01).catch((e) => e);
+    expect(error).toMatchObject({ code: 'AI_BUDGET_REACHED', retryAfterSec: 6 * 3600 });
+    expect(error.message).toBe("You have used today's share of AI features. Try again in 6 h.");
+
+    const response = refusalResponse(paidCallRefusal(error) as never);
+    expect(response.status).toBe(429);
+    expect(response.headers.get('Retry-After')).toBe(String(6 * 3600));
+
+    state.userId = 'another-cook';
+    await expect(guard(0.01)).resolves.toBeDefined();
+  });
+
+  it('parallel requests cannot pass the share together', async () => {
+    const results = await Promise.allSettled(Array.from({ length: 10 }, () => guard(0.5)));
+    expect(allowed(results)).toBe(perUserUsd / 0.5);
+    expect((await counted())['user:cook']).toBe(perUserUsd);
+  });
+
+  it('a session and an API key of one user share it', async () => {
+    await guard(0.5);
+    state.userId = null;
+    await withSpendingUser('cook', () => guard(0.5));
+    expect((await counted())['user:cook']).toBe(1);
+  });
+
+  it('counts a signed-out visitor by IP', async () => {
+    Object.assign(state, { userId: null, headers: new Headers({ 'x-real-ip': '203.0.113.9' }) });
+    await guard(0.1);
+    expect(await counted()).toEqual({ 'ip:203.0.113.9': 0.1, all: 0.1 });
+  });
+});
+
+describe('the members part and the reserved part', () => {
+  it('parallel members cannot pass the members part together', async () => {
+    const results = await Promise.allSettled(
+      Array.from({ length: 12 }, (_, i) => withSpendingUser(`cook-${i}`, () => guard(1)))
+    );
+    expect(allowed(results)).toBe(allMembersUsd);
+    const { all, ...users } = await counted();
+    expect(all).toBe(allMembersUsd);
+    // A member refused by the members part keeps an untouched share.
+    expect(Object.values(users).reduce((a, b) => a + b, 0)).toBe(allMembersUsd);
+  });
+
+  it.each([
+    ['the cron job', () => Object.assign(state, { userId: null, headers: cronHeaders() })],
+    ['an admin', () => Object.assign(state, { userId: 'boss' })],
+    ['an operator script', () => Object.assign(state, { userId: null, headers: null })],
+  ])('%s still runs when the members part is used up', async (_name, become) => {
+    await use('members', 'all', allMembersUsd);
+    await expect(guard(0.01)).rejects.toMatchObject({ code: 'AI_BUDGET_REACHED' });
+    become();
+    await expect(guard(2)).resolves.toBeDefined();
+    expect((await counted()).all).toBe(allMembersUsd);
+  });
+
+  it('a wrong bearer value counts as a visitor', async () => {
+    const headers = new Headers({ authorization: 'Bearer wrong' });
+    Object.assign(state, { userId: null, headers });
+    await guard(0.1);
+    expect((await counted()).all).toBe(0.1);
+  });
+});
+
+function cronHeaders() {
+  return new Headers({ authorization: 'Bearer cron-secret' });
+}
+
+describe('withChatCostTracking for a member', () => {
+  const body = { model: 'openai/gpt-4o', messages: [], max_tokens: 1000 } as const;
+  const tracked = (create: () => Promise<unknown>) =>
+    withChatCostTracking(
+      { chat: { completions: { create } } } as unknown as OpenAI,
+      'openrouter'
+    ).chat.completions.create({ ...body, messages: [] });
+
+  it('replaces the estimate with the measured cost', async () => {
+    let during: Record<string, number> = {};
+    await tracked(async () => {
+      during = await counted();
+      return { usage: { cost: 0.004, prompt_tokens: 1, completion_tokens: 1 } };
+    });
+    expect(during['user:cook']).toBe(0.01125); // 1,000 output and 500 overhead tokens
+    expect((await counted())['user:cook']).toBe(0.004);
+  });
+
+  it('gives the estimate back on a 4xx, and keeps it on a 5xx or a timeout', async () => {
+    const refused = Object.assign(new Error('bad request'), { status: 400 });
+    await expect(tracked(() => Promise.reject(refused))).rejects.toBe(refused);
+    expect((await counted())['user:cook']).toBe(0);
+    for (const failure of [
+      Object.assign(new Error('gateway timeout'), { status: 504 }),
+      new Error('timeout'),
+    ]) {
+      await expect(tracked(() => Promise.reject(failure))).rejects.toBe(failure);
+    }
+    expect((await counted())['user:cook']).toBe(0.0225);
+  });
+
+  it('sends the output limit that it reserves', async () => {
+    const create = vi.fn(async () => ({ usage: { cost: 0 } }));
+    const chat = { completions: { create } };
+    const { completions } = withChatCostTracking({ chat } as unknown as OpenAI, 'openrouter').chat;
+    await completions.create({ model: 'openai/gpt-4o', messages: [] });
+    expect(create.mock.lastCall).toMatchObject([{ max_tokens: 4096 }]);
+    await completions.create({ model: 'openai/gpt-4o', messages: [], max_tokens: 700 });
+    expect(create.mock.lastCall).toMatchObject([{ max_tokens: 700 }]);
+    await completions.create({ model: 'openai/gpt-4o', messages: [], max_completion_tokens: 9 });
+    expect(create.mock.lastCall?.at(0)).not.toHaveProperty('max_tokens');
+  });
+
+  it('refuses a member text over the limit before any count; an admin may send it', async () => {
+    const create = vi.fn(async () => ({ usage: { cost: 0 } }));
+    const chat = { completions: { create } };
+    const { completions } = withChatCostTracking({ chat } as unknown as OpenAI, 'openrouter').chat;
+    // Three bytes per character: 100,002 bytes.
+    const content = '水'.repeat(33_334);
+    const request = { model: 'openai/gpt-4o', messages: [{ role: 'user' as const, content }] };
+    await expect(completions.create(request)).rejects.toMatchObject({
+      code: 'AI_INPUT_TOO_LONG',
+      message: 'This text is too long for the AI to read. Shorten it, or paste only the recipe.',
+    });
+    expect(create).not.toHaveBeenCalled();
+    expect(await counted()).toEqual({});
+    state.userId = 'boss';
+    await completions.create(request);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('makes no provider call when the cost cannot be reserved', async () => {
+    const create = vi.fn();
+    await client.exec('ALTER TABLE usage_counters RENAME TO usage_counters_gone;');
+    try {
+      const error = await tracked(create).catch((e) => e);
+      expect(error).toMatchObject({ code: 'COST_GUARD_UNAVAILABLE' });
+      expect(error.message).toMatch(/^AI features are not available right now/);
+    } finally {
+      await client.exec('ALTER TABLE usage_counters_gone RENAME TO usage_counters;');
+    }
+    state.dbDown = true;
+    await expect(tracked(create)).rejects.toMatchObject({ code: 'COST_GUARD_UNAVAILABLE' });
+    expect(create).not.toHaveBeenCalled();
+  });
+});
+
+it('estimateChatCostUsd prices the prompt and the maximum output', () => {
+  const model = 'anthropic/claude-sonnet-4.5';
+  const usd = (body: object) => estimateChatCostUsd('openrouter', { model, ...body });
+  const prompt = (content: unknown) => [{ role: 'user', content }];
+  // (3,000 + 500 overhead) x $3 + 1,000 x $15, per million.
+  expect(usd({ messages: prompt('x'.repeat(3000)), max_tokens: 1000 })).toBeCloseTo(0.0255, 6);
+  // One token per UTF-8 byte: 3 for a Chinese character, 4 for an emoji.
+  expect(usd({ messages: prompt('水'.repeat(1000)), max_tokens: 1000 })).toBeCloseTo(0.0255, 6);
+  expect(usd({ messages: prompt('🍲'.repeat(750)), max_tokens: 1000 })).toBeCloseTo(0.0255, 6);
+  // No maximum set: the 4,096 that are sent. A photo is priced, not its URL length.
+  const photo = prompt([{ type: 'image_url', image_url: { url: 'data:' } }]);
+  expect(usd({ messages: photo })).toBeCloseTo(0.06894, 6);
+  // An unlisted model is priced as the most expensive listed one.
+  expect(usd({ model: 'new/model', messages: [], max_tokens: 1000 })).toBeCloseTo(0.0165, 6);
+});
+
+describe('every paid call site', () => {
+  const src = path.resolve(__dirname, '../../..');
+  const sources = (readdirSync(src, { recursive: true }) as string[])
+    .filter((f) => /\.tsx?$/.test(f) && !f.includes('__tests__') && !f.startsWith('lib/costs/'))
+    .map((file) => ({ file, text: readFileSync(path.join(src, file), 'utf8') }));
+
+  it('hands its ticket to the ledger', () => {
+    const guarded = sources.filter(({ text }) => text.includes('await assertWithinDailyCap('));
+    expect(guarded.length).toBeGreaterThan(8);
+    for (const { file, text } of guarded) {
+      const guards = text.match(/await assertWithinDailyCap\(/g)?.length;
+      expect(text.match(/const ticket = await assertWithinDailyCap\(/g)?.length, file).toBe(guards);
+      expect(text.match(/\bticket(?:,| \})/g)?.length, file).toBeGreaterThanOrEqual(guards ?? 0);
+    }
+  });
+
+  it('runs behind the guard', () => {
+    const paid =
+      /fetch\(\s*'https:\/\/api\.|new (?:OpenAI|Anthropic|FirecrawlApp|Firecrawl)\(|r\.jina\.ai/;
+    const guard = /assertWithinDailyCap|withChatCostTracking/;
+    const unguarded = sources
+      .filter(({ text }) => paid.test(text) && !guard.test(text))
+      .map(({ file }) => file);
+    // Not called by any page, action or route, and it sends no API key.
+    expect(unguarded).toEqual(['lib/ai/meal-pairing-system.ts']);
+  });
+});

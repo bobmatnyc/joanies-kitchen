@@ -140,3 +140,26 @@ export const TEXT_LIMITS = {
 
 /** Every other recipe text; the recipe form allows 1,000 for a description. */
 export const DEFAULT_RECIPE_TEXT_LIMIT = 10_000;
+
+/**
+ * Shares of the daily AI budget (`DAILY_COST_CAP_USD`, 10 dollars) per UTC day.
+ * What members cannot use stays free for the daily crawl and admin work.
+ */
+export const MEMBER_AI_BUDGET = {
+  // About 20 imports of a long recipe page, at 5 to 8 cents each.
+  perUserUsd: 1.5,
+  // Leaves 5 dollars, the budget of one daily crawl run (`DEFAULT_RUN_BUDGET_USD`).
+  allMembersUsd: 5,
+  // Reserved for a call whose site gives no estimate; more than any flat-rate call costs.
+  defaultCallUsd: 0.05,
+} as const;
+
+/** Bounds of one AI request. The cost reserved for a call assumes both in full. */
+export const AI_REQUEST_LIMITS = {
+  // Members only, in UTF-8 bytes: ten times the longest stored recipe, or a long recipe page.
+  maxInputBytes: 100_000,
+  // Sent when the caller sets no maximum; the longest answer of the short tasks.
+  defaultOutputTokens: 4_096,
+  // The longest stored recipe is about 10,000 characters, or 3,000 tokens; twice that and more.
+  recipeOutputTokens: 8_192,
+} as const;

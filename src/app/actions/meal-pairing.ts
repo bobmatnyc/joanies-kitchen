@@ -153,7 +153,8 @@ export async function generateBalancedMeal(request: SimpleMealRequest) {
     // #57: the daily cost ceiling returns its typed code.
     if (isPaidCallBlocked(error)) {
       const errorCode: PaidCallBlockedCode = error.code;
-      return { success: false, error: error.message, errorCode };
+      const { retryAfterSec } = error; // jk-T0g
+      return { success: false, error: error.message, errorCode, retryAfterSec };
     }
     return {
       success: false,

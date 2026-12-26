@@ -8,7 +8,7 @@ import {
   generateSimilarRecipesKey,
   searchCaches,
 } from '@/lib/cache';
-import { isPaidCallBlocked } from '@/lib/costs';
+import { isPaidCallBlocked, type PaidCallBlockedCode } from '@/lib/costs';
 import { db } from '@/lib/db';
 import { findSimilarRecipes, getRecipeEmbedding } from '@/lib/db/embeddings';
 import { recipes } from '@/lib/db/schema';
@@ -127,8 +127,7 @@ export interface SemanticSearchResult {
 export type SearchErrorCode =
   | 'RATE_LIMITED'
   | 'LIMITER_UNAVAILABLE'
-  | 'COST_CAP_REACHED'
-  | 'COST_GUARD_UNAVAILABLE';
+  | PaidCallBlockedCode;
 
 /** #17: refusal result, or null when the caller is within its limit. */
 async function rateLimitRefusal(

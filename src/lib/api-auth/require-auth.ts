@@ -20,6 +20,7 @@
 
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
+import { withSpendingUser } from '@/lib/costs/spender';
 import { trackApiUsage } from './key-service';
 import { authenticateRequest, authHasAllScopes } from './middleware';
 import type {
@@ -29,6 +30,17 @@ import type {
   RequestTrackingInfo,
   RouteContext,
 } from './types';
+
+/** jk-T0g: paid calls in the handler count against the session's or key owner's AI share. */
+function runHandler(
+  handler: AuthenticatedHandler,
+  request: NextRequest,
+  auth: AuthContext,
+  context: RouteContext
+): Promise<NextResponse> {
+  const run = async () => handler(request, auth, context);
+  return auth.authenticated && auth.userId ? withSpendingUser(auth.userId, run) : run();
+}
 
 // ============================================================================
 // MAIN WRAPPER FUNCTIONS
@@ -67,7 +79,7 @@ export function requireAuth(
 
     try {
       // Call the handler with auth context
-      const response = await handler(request, auth, context);
+      const response = await runHandler(handler, request, auth, context);
 
       // Track usage for API keys
       if (auth.authType === 'api_key' && auth.apiKeyId && options?.trackUsage !== false) {
@@ -135,7 +147,7 @@ export function requireScopes(
 
     try {
       // Call the handler with auth context
-      const response = await handler(request, auth, context);
+      const response = await runHandler(handler, request, auth, context);
 
       // Track usage for API keys
       if (auth.authType === 'api_key' && auth.apiKeyId && options?.trackUsage !== false) {
@@ -210,7 +222,7 @@ export function requireAnyScope(
 
     try {
       // Call the handler with auth context
-      const response = await handler(request, auth, context);
+      const response = await runHandler(handler, request, auth, context);
 
       // Track usage for API keys
       if (auth.authType === 'api_key' && auth.apiKeyId && options?.trackUsage !== false) {
@@ -272,7 +284,7 @@ export function optionalAuth(
 
     try {
       // Call the handler with auth context (even if not authenticated)
-      const response = await handler(request, auth, context);
+      const response = await runHandler(handler, request, auth, context);
 
       // Track usage for authenticated API keys
       if (
