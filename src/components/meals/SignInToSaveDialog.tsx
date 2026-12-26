@@ -2,6 +2,7 @@
 
 import { LogIn, Save } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import { signInPathFromHere } from '@/components/auth/SignInLink';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -11,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { signInPath } from '@/lib/auth-routes';
 import { getGuestDataCount } from '@/lib/utils/guest-meals';
 
 interface SignInToSaveDialogProps {
@@ -32,7 +34,7 @@ export function SignInToSaveDialog({ open, onOpenChange, returnUrl }: SignInToSa
     // Mark that we should prompt for data migration after sign-in
     sessionStorage.setItem('has_guest_data', 'true');
 
-    router.push('/sign-in');
+    router.push(returnUrl ? signInPath(returnUrl) : signInPathFromHere());
   };
 
   return (
@@ -113,7 +115,7 @@ export function GuestMealBanner() {
 
   const handleSignIn = () => {
     sessionStorage.setItem('has_guest_data', 'true');
-    router.push('/sign-in');
+    router.push(signInPathFromHere());
   };
 
   return (

@@ -5,6 +5,7 @@ import { getRecipesPaginated, type RecipeFilters } from '@/app/actions/recipes';
 import { RecipeFilters as RecipeFiltersComponent } from '@/components/recipe/RecipeFilters';
 import { RecipeInfiniteList } from '@/components/recipe/RecipeInfiniteList';
 import { Button } from '@/components/ui/button';
+import { signInPath } from '@/lib/auth-routes';
 import { getSessionUserId } from '@/lib/session-user';
 
 // Force dynamic rendering since we use authentication
@@ -26,7 +27,7 @@ export default async function MyRecipesPage({ searchParams }: PageProps) {
   const userId = await getSessionUserId();
 
   if (!userId) {
-    redirect('/sign-in?redirect=/profile/recipes');
+    redirect(signInPath('/profile/recipes'));
   }
 
   // Await searchParams as it's now a Promise in Next.js 15

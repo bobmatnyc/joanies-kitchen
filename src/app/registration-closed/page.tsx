@@ -1,10 +1,6 @@
 import { redirect } from 'next/navigation';
 
-/**
- * Registration page — sign-up is now open.
- * This page previously blocked registration during alpha.
- * Redirect anyone who lands here directly to the sign-up page.
- */
+// #22: kept for old links. /sign-in states whether registration is open or closed.
 export default function RegistrationClosedPage() {
-  redirect('/sign-up');
+  redirect('/sign-in');
 }

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { toast } from 'sonner';
 import { forkRecipe } from '@/app/actions/social';
+import { signInPathFromHere } from '@/components/auth/SignInLink';
 import { Button } from '@/components/ui/button';
 import { useSessionUser } from '@/lib/use-session-user';
 import { cn } from '@/lib/utils';
@@ -33,7 +34,7 @@ export function ForkButton({
 
   const handleFork = async () => {
     if (!signedIn) {
-      router.push('/sign-in');
+      router.push(signInPathFromHere());
       return;
     }
 

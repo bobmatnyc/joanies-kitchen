@@ -1,6 +1,11 @@
 /** #22 (A06): AUTH_ADMIN_EMAILS parsing. Fixture emails use example.test only. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getAdminEmails, isAuthConfigured, isEnvAdminEmail } from '@/lib/auth-env';
+import {
+  getAdminEmails,
+  isAuthConfigured,
+  isEnvAdminEmail,
+  isRegistrationOpen,
+} from '@/lib/auth-env';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -49,5 +54,20 @@ describe('AUTH_ADMIN_EMAILS', () => {
     expect(getAdminEmails()).toEqual([]);
     expect(isEnvAdminEmail('one@example.test')).toBe(false);
     expect(isEnvAdminEmail('')).toBe(false);
+  });
+});
+
+describe('AUTH_OPEN_REGISTRATION (#22)', () => {
+  it.each([
+    ['1', true],
+    [' TRUE ', true],
+    [undefined, false],
+    ['', false],
+    ['0', false],
+    ['false', false],
+    ['yse', false],
+  ])('%o → open: %s', (value, open) => {
+    vi.stubEnv('AUTH_OPEN_REGISTRATION', value);
+    expect(isRegistrationOpen()).toBe(open);
   });
 });

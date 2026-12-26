@@ -142,7 +142,7 @@ pnpm db:migrate       # Run migrations
 pnpm db:studio        # Open database GUI
 
 # Authentication
-pnpm auth:seed-user   # Seed a sign-in user (registration is closed)
+pnpm auth:seed-user   # Seed a sign-in user (or set AUTH_OPEN_REGISTRATION=1)
 
 # Code Quality
 pnpm lint             # Run linter

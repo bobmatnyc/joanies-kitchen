@@ -26,7 +26,9 @@ beforeEach(() => {
 describe('FavoritesPage', () => {
   it('redirects a signed-out visitor to sign-in before loading favorites', async () => {
     mocks.sessionUserId.mockResolvedValue(null);
-    await expect(FavoritesPage()).rejects.toThrow('NEXT_REDIRECT:/sign-in?redirect=/favorites');
+    await expect(FavoritesPage()).rejects.toThrow(
+      'NEXT_REDIRECT:/sign-in?callbackUrl=%2Ffavorites'
+    );
     expect(mocks.getUserFavorites).not.toHaveBeenCalled();
   });
 

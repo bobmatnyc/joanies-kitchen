@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { getUserCollections } from '@/app/actions/collections';
 import { CollectionCard } from '@/components/collections/CollectionCard';
 import { Button } from '@/components/ui/button';
+import { signInPath } from '@/lib/auth-routes';
 import { getSessionUserId } from '@/lib/session-user';
 
 // Force dynamic rendering since we use authentication
@@ -14,7 +15,7 @@ export default async function MyCollectionsPage() {
   const userId = await getSessionUserId();
 
   if (!userId) {
-    redirect('/sign-in?redirect=/profile/collections');
+    redirect(signInPath('/profile/collections'));
   }
 
   // Fetch user's collections (both public and private)

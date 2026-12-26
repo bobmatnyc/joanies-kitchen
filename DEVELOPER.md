@@ -375,7 +375,7 @@ User (Auth.js, users table)
 
 ### Auth.js Integration
 
-Google is the only provider, sessions are JWTs, registration is closed, and admin comes from `AUTH_ADMIN_EMAILS` plus `users.is_admin`. Full setup, env vars and the seed script: [docs/guides/authentication.md](docs/guides/authentication.md).
+Google is the only provider, sessions are JWTs, `AUTH_OPEN_REGISTRATION` opens registration (closed by default), and admin comes from `AUTH_ADMIN_EMAILS` plus `users.is_admin`. Full setup, env vars and the seed script: [docs/guides/authentication.md](docs/guides/authentication.md).
 
 **Configuration** (`src/auth.config.ts` edge-safe, `src/auth.ts` Node-side with the Drizzle adapter)
 

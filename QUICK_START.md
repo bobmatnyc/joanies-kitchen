@@ -109,7 +109,7 @@ If you want to test authentication features:
    AUTH_GOOGLE_ID=...
    AUTH_GOOGLE_SECRET=...
    ```
-3. Seed your user (registration is closed): `pnpm auth:seed-user --id <users.id> --email <google-email>`
+3. Seed your user (or set `AUTH_OPEN_REGISTRATION=1`): `pnpm auth:seed-user --id <users.id> --email <google-email>`
 4. Restart dev server: `make dev`
 
 See [docs/guides/authentication.md](docs/guides/authentication.md) for the full setup.

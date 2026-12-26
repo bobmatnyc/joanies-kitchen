@@ -6,6 +6,7 @@ import {
   isAuthConfigured,
   isGoogleAuthConfigured,
   isLocalStagingSignInEnabled,
+  isRegistrationOpen,
 } from '@/lib/auth-env';
 import { safeCallbackPath } from '@/lib/auth-routes';
 import { LOCAL_STAGING_PROVIDER_ID } from '@/lib/local-staging-auth';
@@ -13,8 +14,13 @@ import { getSessionUserId } from '@/lib/session-user';
 
 // #22: Google is the only sign-in method (issue #22 §9 Q2, Q3).
 const ERROR_MESSAGES: Record<string, string> = {
-  AccessDenied: 'This Google account is not registered. Registration is closed.',
-  OAuthAccountNotLinked: 'This Google account could not be linked to an existing user.',
+  AccessDenied: 'This Google account cannot sign in.',
+  EmailNotVerified:
+    'Google has not verified the email address of this account. Verify it with Google, then try again.',
+  OAuthAccountNotLinked:
+    'This Google account cannot be linked, because another Google account is already in use here. Sign in with that account.',
+  RegistrationClosed:
+    'This Google account has no account here, and new registration is currently closed.',
 };
 
 export default async function SignInPage({
@@ -38,6 +44,13 @@ export default async function SignInPage({
     <div className="flex min-h-screen items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
       <div className="w-full max-w-md space-y-8 text-center">
         <h2 className="text-3xl font-bold tracking-tight">Sign in to your account</h2>
+        {configured && (
+          <p className="text-sm text-muted-foreground">
+            {isRegistrationOpen()
+              ? 'New here? Anyone with a verified Google account can join. Your account is created the first time you sign in.'
+              : 'New registration is currently closed. If you already have an account, you can sign in.'}
+          </p>
+        )}
         {error && (
           <p role="alert" className="text-sm text-red-600">
             {ERROR_MESSAGES[error] ?? 'Sign-in failed. Please try again.'}

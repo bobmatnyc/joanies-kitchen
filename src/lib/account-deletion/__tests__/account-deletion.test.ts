@@ -45,7 +45,7 @@ import { getProfileByUsername } from '@/app/actions/user-profiles';
 import { DELETION_GRACE_PERIOD_MS } from '@/lib/account-deletion';
 import { issueUndoToken, verifyUndoToken } from '@/lib/account-deletion/undo-token';
 import { ADMIN_CLAIM_TTL_MS, authorizeSignIn, refreshAdminClaim } from '@/lib/auth-callbacks';
-import { users } from '@/lib/db/auth-schema';
+import { accounts, users } from '@/lib/db/auth-schema';
 import * as schema from '@/lib/db/schema';
 import { userProfiles } from '@/lib/db/user-discovery-schema';
 import { ANONYMOUS_VIEWER, findViewableRecipe } from '@/lib/recipe-visibility';
@@ -133,7 +133,7 @@ async function undoTokenFromSignIn(): Promise<string> {
 
 beforeAll(async () => {
   const made = await createVisibilityDb(
-    [users, schema.recipes, schema.recipeComments, userProfiles],
+    [users, accounts, schema.recipes, schema.recipeComments, userProfiles],
     { ...schema, users, userProfiles }
   );
   client = made.client;

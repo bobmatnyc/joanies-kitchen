@@ -30,8 +30,10 @@ export default function PrivacyPage() {
 
       <LegalSection title="Information from Google sign-in">
         <p>
-          Google is the only sign-in method. Registration is currently closed, so only accounts we
-          have set up in advance can sign in. When you sign in, we store:
+          Google is the only sign-in method. While registration is open, anyone with a Google
+          account whose email address Google has verified can create an account by signing in. The
+          sign-in page says when registration is closed; existing accounts can still sign in then.
+          The first time you sign in, we store:
         </p>
         <ul className="list-disc pl-6 space-y-1">
           <li>your name, email address and profile picture URL, as provided by Google;</li>
@@ -42,6 +44,12 @@ export default function PrivacyPage() {
           </li>
           <li>the date your account was created and whether it has administrator access.</li>
         </ul>
+        <p>
+          The first time you save a favorite or collection, or view a recipe while signed in, we
+          also create a profile from your Google name and picture. If Google gives no name, the
+          username comes from the part of your email address before the @. The profile is public
+          unless you change that in Edit Profile.
+        </p>
         <p>We do not receive or store your Google password.</p>
         <p>
           Joanie&apos;s Kitchen&apos;s use and transfer to any other app of information received

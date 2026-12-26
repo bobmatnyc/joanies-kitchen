@@ -251,7 +251,7 @@ The application can be deployed to any platform supporting Next.js:
 
 ## 🔐 Security
 
-- **Authentication**: Google sign-in via Auth.js; registration is closed to pre-seeded emails
+- **Authentication**: Google sign-in via Auth.js; `AUTH_OPEN_REGISTRATION` opens registration to verified Google accounts
 - **Authorization**: Server-side permission checks
 - **Input Validation**: Zod schemas for all inputs
 - **SQL Injection**: Protected by Drizzle ORM

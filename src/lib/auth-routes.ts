@@ -54,10 +54,27 @@ export function decideRoute(
 
 /**
  * Returns a same-origin path for a post-sign-in redirect, or '/'. Rejects
- * absolute URLs and protocol-relative `//host` values (open redirect).
+ * absolute URLs, anything a browser resolves to another host (`//host`,
+ * `/\host`, `/<tab>/host`), and the sign-in pages themselves (a loop).
  */
 export function safeCallbackPath(value: string | string[] | undefined): string {
-  if (typeof value !== 'string') return '/';
-  if (!value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) return '/';
+  if (typeof value !== 'string' || !value.startsWith('/')) return '/';
+  const base = 'http://same-origin.invalid';
+  let url: URL;
+  try {
+    url = new URL(value, base); // not URL.canParse: this also runs in older browsers
+  } catch {
+    return '/';
+  }
+  if (url.origin !== base || /^\/sign-(in|up)(\/|$)/.test(url.pathname)) return '/';
   return value;
+}
+
+/**
+ * The sign-in page's path, set to return to `returnTo` afterwards. `callbackUrl`
+ * is the only return parameter /sign-in reads, so build every link here.
+ */
+export function signInPath(returnTo?: string | null): string {
+  const path = safeCallbackPath(returnTo ?? undefined);
+  return path === '/' ? '/sign-in' : `/sign-in?callbackUrl=${encodeURIComponent(path)}`;
 }

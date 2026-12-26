@@ -5,18 +5,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  findUserIdByEmail: vi.fn(),
+  findSignInUser: vi.fn(),
   getUserAdminFlag: vi.fn(),
   grantUserAdmin: vi.fn(),
 }));
 
 vi.mock('@/lib/auth-users', async () => ({
   normalizeEmail: (e: string | null | undefined) => e?.trim().toLowerCase() || null,
-  findUserIdByEmail: mocks.findUserIdByEmail,
+  // #103: pending deletion is covered against PGlite in account-deletion.test.ts.
+  findSignInUser: mocks.findSignInUser,
   getUserAdminFlag: mocks.getUserAdminFlag,
   grantUserAdmin: mocks.grantUserAdmin,
-  // #103: covered against PGlite in account-deletion.test.ts; here no user is pending.
-  findPendingDeletionByEmail: async () => null,
   getUserSessionState: async (id: string) => {
     const flag = await mocks.getUserAdminFlag(id);
     return flag === null ? null : { isAdmin: flag === true, deletionPending: false };
@@ -27,6 +26,8 @@ import { ADMIN_CLAIM_TTL_MS, authorizeSignIn, refreshAdminClaim } from '@/lib/au
 
 const GOOGLE = { provider: 'google', type: 'oidc', providerAccountId: 'g-1' } as const;
 const SEEDED = 'seeded@example.test';
+const CLOSED = '/sign-in?error=RegistrationClosed';
+const UNVERIFIED = '/sign-in?error=EmailNotVerified';
 
 function signInWith(
   overrides: { email?: string | null; verified?: boolean; provider?: string } = {}
@@ -45,27 +46,37 @@ beforeEach(() => {
   // #22: never inherit a real admin list from the host environment.
   vi.stubEnv('AUTH_ADMIN_EMAILS', '');
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  mocks.findUserIdByEmail.mockImplementation(async (email: string) =>
-    email === SEEDED ? 'user_seeded' : null
+  vi.stubEnv('AUTH_OPEN_REGISTRATION', '');
+  mocks.findSignInUser.mockImplementation(async (_googleId: string, email: string) =>
+    email === SEEDED
+      ? { userId: 'user_seeded', deletionRequestedAt: null, match: 'unlinked' }
+      : null
   );
 });
 
 describe('authorizeSignIn', () => {
   it('admits a verified Google login whose email is pre-seeded', async () => {
     await expect(signInWith()).resolves.toBe(true);
-    expect(mocks.findUserIdByEmail).toHaveBeenCalledWith(SEEDED);
+    expect(mocks.findSignInUser).toHaveBeenCalledWith('g-1', SEEDED);
   });
 
   it('matches the seeded email case-insensitively', async () => {
     await expect(signInWith({ email: '  Seeded@Example.TEST ' })).resolves.toBe(true);
   });
 
-  it('denies an unknown email', async () => {
+  it('denies an unknown email while registration is closed (the default)', async () => {
+    await expect(signInWith({ email: 'stranger@example.test' })).resolves.toBe(CLOSED);
+  });
+
+  it('admits an unknown email while registration is open, but not on a DB error', async () => {
+    vi.stubEnv('AUTH_OPEN_REGISTRATION', '1');
+    await expect(signInWith({ email: 'stranger@example.test' })).resolves.toBe(true);
+    mocks.findSignInUser.mockRejectedValue(new Error('db down'));
     await expect(signInWith({ email: 'stranger@example.test' })).resolves.toBe(false);
   });
 
   it('denies when the user lookup throws (DB error)', async () => {
-    mocks.findUserIdByEmail.mockRejectedValue(new Error('db down'));
+    mocks.findSignInUser.mockRejectedValue(new Error('db down'));
     await expect(signInWith()).resolves.toBe(false);
   });
 
@@ -74,17 +85,17 @@ describe('authorizeSignIn', () => {
     ['blank', '   '],
   ])('denies a %s email without querying', async (_label, email) => {
     await expect(signInWith({ email })).resolves.toBe(false);
-    expect(mocks.findUserIdByEmail).not.toHaveBeenCalled();
+    expect(mocks.findSignInUser).not.toHaveBeenCalled();
   });
 
   it('denies an email Google has not verified', async () => {
-    await expect(signInWith({ verified: false })).resolves.toBe(false);
-    expect(mocks.findUserIdByEmail).not.toHaveBeenCalled();
+    await expect(signInWith({ verified: false })).resolves.toBe(UNVERIFIED);
+    expect(mocks.findSignInUser).not.toHaveBeenCalled();
   });
 
   it('denies any provider other than Google', async () => {
     await expect(signInWith({ provider: 'github' })).resolves.toBe(false);
-    expect(mocks.findUserIdByEmail).not.toHaveBeenCalled();
+    expect(mocks.findSignInUser).not.toHaveBeenCalled();
   });
 });
 
@@ -139,13 +150,12 @@ describe('AUTH_ADMIN_EMAILS (#22 A06)', () => {
     mocks.grantUserAdmin.mockResolvedValue(undefined);
   });
 
-  it('admits a verified listed email that has no seeded row, without a lookup', async () => {
+  it('admits a verified listed email that has no seeded row', async () => {
     await expect(signInWith({ email: LISTED })).resolves.toBe(true);
-    expect(mocks.findUserIdByEmail).not.toHaveBeenCalled();
   });
 
   it('denies a listed email Google has not verified', async () => {
-    await expect(signInWith({ email: LISTED, verified: false })).resolves.toBe(false);
+    await expect(signInWith({ email: LISTED, verified: false })).resolves.toBe(UNVERIFIED);
   });
 
   it('denies a listed email from a non-Google provider', async () => {
@@ -153,14 +163,14 @@ describe('AUTH_ADMIN_EMAILS (#22 A06)', () => {
   });
 
   it('still denies an unlisted, unseeded email and a DB error for an unlisted email', async () => {
-    await expect(signInWith({ email: 'stranger@example.test' })).resolves.toBe(false);
-    mocks.findUserIdByEmail.mockRejectedValue(new Error('db down'));
+    await expect(signInWith({ email: 'stranger@example.test' })).resolves.toBe(CLOSED);
+    mocks.findSignInUser.mockRejectedValue(new Error('db down'));
     await expect(signInWith({ email: 'stranger@example.test' })).resolves.toBe(false);
   });
 
   it('grants nothing when the variable is unset', async () => {
     vi.stubEnv('AUTH_ADMIN_EMAILS', undefined);
-    await expect(signInWith({ email: LISTED })).resolves.toBe(false);
+    await expect(signInWith({ email: LISTED })).resolves.toBe(CLOSED);
     mocks.getUserAdminFlag.mockResolvedValue(false);
     const token = await refreshAdminClaim({
       token: {},

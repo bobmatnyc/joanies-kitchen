@@ -39,7 +39,7 @@ Complete guide for deploying Joanie's Kitchen to production on Vercel.
 - [ ] Google OAuth client created (Web application)
 - [ ] Redirect URI `https://joanies.kitchen/api/auth/callback/google` registered
 - [ ] OAuth consent screen published (In production)
-- [ ] Sign-in users seeded (registration is closed; see the [authentication guide](../guides/authentication.md))
+- [ ] Registration chosen: `AUTH_OPEN_REGISTRATION=1` for open, unset for closed with seeded users (see the [authentication guide](../guides/authentication.md))
 - [ ] Sign-in flow tested
 
 ## Deployment Steps

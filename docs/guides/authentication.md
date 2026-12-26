@@ -8,7 +8,8 @@ Joanie's Kitchen signs users in with **Auth.js (NextAuth v5)** and **Google** on
 |---|---|---|
 | Edge config | `src/auth.config.ts` | Google provider, 7-day JWT sessions, maps the token to `session.user.{id,isAdmin}`. No database. Used by middleware. |
 | Node config | `src/auth.ts` | Adds the Drizzle adapter (`users`, `accounts`) and the DB-backed `signIn` and `jwt` callbacks. |
-| Callbacks | `src/lib/auth-callbacks.ts` | `authorizeSignIn` (closed registration) and `refreshAdminClaim` (admin flag in the JWT). |
+| Callbacks | `src/lib/auth-callbacks.ts` | `authorizeSignIn` (who may sign in) and `refreshAdminClaim` (admin flag in the JWT). |
+| Adapter | `src/lib/auth-adapter.ts` | Database writes at sign-in: one user per Google identity, no second Google account per user. |
 | Route handler | `src/app/api/auth/[...nextauth]/route.ts` | `/api/auth/*` endpoints. |
 | Middleware | `src/middleware.ts`, `src/lib/auth-routes.ts` | Redirects signed-out users away from protected and admin routes. |
 | Server helpers | `src/lib/session-user.ts` | `getSessionUser()` and `getSessionUserId()`: the signed-in user (or `null`) for server code. |
@@ -17,17 +18,26 @@ Joanie's Kitchen signs users in with **Auth.js (NextAuth v5)** and **Google** on
 
 Application code reads the session through the two helpers above, not through `src/auth.ts` directly.
 
-### Closed registration
+### Registration
 
-Only an email that already has a row in `users`, or is listed in `AUTH_ADMIN_EMAILS`, can sign in. The `signIn` callback denies when:
+`AUTH_OPEN_REGISTRATION` is the one switch. `1` or `true` opens registration: anyone whose email Google reports as verified can join, and the first sign-in creates an ordinary user. Unset, or any other value, closes it, so a missing or mistyped value never opens sign-up. While it is closed, existing users still sign in, including pre-seeded users who never have, and so do the emails in `AUTH_ADMIN_EMAILS`.
 
-- the provider is not Google,
-- Google has not verified the email,
-- the email is missing or empty,
-- the email is not listed and no `users` row has it, or
-- the database lookup fails (for an email that is not listed).
+To close registration, remove the variable or set it to `0`. On Vercel, redeploy afterwards: a running deployment keeps its old value. `/sign-in` states whether registration is open.
 
-A denied login lands on `/sign-in?error=AccessDenied`. On the first allowed sign-in, Auth.js links the Google account to the seeded row by email and writes an `accounts` row.
+A refused login lands on `/sign-in?error=…`:
+
+| Error | Reason |
+|---|---|
+| `EmailNotVerified` | Google does not report the email as verified. Applies to returning users too. |
+| `RegistrationClosed` | The person is new and registration is closed. |
+| `OAuthAccountNotLinked` | The email belongs to a user who has a different Google account. |
+| `AccessDenied` | Another provider, no email, a deletion past its grace period, or a failed database lookup. |
+
+**One identity, one user.** A person is found by Google account id first, then by email in any letter case. The id does not change; an email can be reassigned to someone else. A Google account is therefore linked by email only to a user who has none yet (a pre-seeded user). A user never gets a second Google account, also not when someone signs in while another user's session is open in that browser. Simultaneous first sign-ins resolve to one user through the unique constraints on `users.email` and `accounts`.
+
+The profile (`user_profiles`) is created on first need, such as the first favorite or the first recipe view while signed in.
+
+**Return address.** Pages link to `/sign-in` with `signInPath()` or `SignInLink`, never straight to Google, so a new user sees the Terms and Privacy notice first. `callbackUrl` is the only return parameter, and only same-site paths are followed.
 
 ### Admin
 
@@ -62,6 +72,7 @@ Google does not accept wildcard redirect URIs, so Vercel preview deployments can
 | `AUTH_GOOGLE_ID` | all | Google client ID |
 | `AUTH_GOOGLE_SECRET` | all | Google client secret |
 | `AUTH_URL` | Vercel Production only | `https://joanies.kitchen` |
+| `AUTH_OPEN_REGISTRATION` | where new users may join | `1` opens registration. Optional; unset keeps it closed. |
 | `AUTH_ADMIN_EMAILS` | where admins sign in | Comma-separated admin emails. Optional; unset grants no admin. |
 
 When any of the first three is missing, the app runs signed-out: `getSessionUser()` returns `null`, and middleware sends protected routes to `/sign-in`.
@@ -150,6 +161,7 @@ The setup refuses to run when `NODE_ENV` or `VERCEL_ENV` is `production`, or whe
 
 ## Tests
 
+- `src/lib/__tests__/open-registration.test.ts` — sign-up and sign-in through the real Auth.js handlers, with Google simulated.
 - `src/lib/__tests__/auth-callbacks.test.ts` — sign-in gate and JWT admin refresh.
 - `src/lib/__tests__/admin-db-check.test.ts` — `requireAdmin` and `checkAdminAccess` read the database every call and deny on failure.
 - `src/lib/__tests__/session-user.test.ts`, `use-session-user.test.tsx`, `auth-config.test.ts`, `auth-routes.test.ts`, `auth-seed.test.ts`.

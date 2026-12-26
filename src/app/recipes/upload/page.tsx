@@ -1,6 +1,7 @@
 import { ChefHat } from 'lucide-react';
 import { redirect } from 'next/navigation';
 import { RecipeUploadWizard } from '@/components/recipe/RecipeUploadWizard';
+import { signInPath } from '@/lib/auth-routes';
 import { getSessionUserId } from '@/lib/session-user';
 
 export const metadata = {
@@ -14,7 +15,7 @@ export default async function UploadRecipePage() {
   const userId = await getSessionUserId();
 
   if (!userId) {
-    redirect('/sign-in?redirect=/recipes/upload');
+    redirect(signInPath('/recipes/upload'));
   }
 
   return (

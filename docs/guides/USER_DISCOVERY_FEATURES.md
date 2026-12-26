@@ -384,7 +384,7 @@ interface ProfileStats {
 #### Profile Setup Flow
 
 **First-Time Setup:**
-1. User signs in with Google (registration is closed; the email must be seeded or listed in `AUTH_ADMIN_EMAILS`)
+1. User signs in with Google (while registration is closed, the email must belong to an existing user or be listed in `AUTH_ADMIN_EMAILS`)
 2. System checks if `userProfile` exists
 3. If not, show profile setup wizard:
    - Choose username (required)

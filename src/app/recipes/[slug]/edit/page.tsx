@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { getRecipe } from '@/app/actions/recipes';
 import { RecipeForm } from '@/components/recipe/RecipeForm';
+import { signInPath } from '@/lib/auth-routes';
 import { getRecipeViewer } from '@/lib/recipe-visibility';
 import { getSessionUserId } from '@/lib/session-user';
 
@@ -25,7 +26,7 @@ export default async function EditRecipePage({ params }: EditRecipePageProps) {
 
   if (!userId && !isLocalhost) {
     // Redirect to sign-in with return URL
-    redirect(`/sign-in?returnUrl=/recipes/${slug}/edit`);
+    redirect(signInPath(`/recipes/${slug}/edit`));
   }
 
   const result = await getRecipe(slug);
