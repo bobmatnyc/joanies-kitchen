@@ -47,12 +47,7 @@ import { validateApiKey } from '@/lib/api-auth/key-service';
 import { apiKeys, apiKeyUsage } from '@/lib/db/api-keys-schema';
 import { accounts, users } from '@/lib/db/auth-schema';
 import * as schema from '@/lib/db/schema';
-import {
-  collectionRecipes,
-  collections,
-  recipeComments,
-  userProfiles,
-} from '@/lib/db/user-discovery-schema';
+import { collectionRecipes, collections, userProfiles } from '@/lib/db/user-discovery-schema';
 import { insertProfileUnlessPendingDeletion } from '@/lib/ensure-user-profile';
 import { findViewableRecipe } from '@/lib/recipe-visibility';
 import { collectionService } from '@/lib/services/collection-service';
@@ -107,7 +102,7 @@ beforeAll(async () => {
     userProfiles,
     recipes: schema.recipes,
     recipeRatings: schema.recipeRatings,
-    recipeComments,
+    recipeComments: schema.recipeComments,
     collections,
     collectionRecipes,
     apiKeys,

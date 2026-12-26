@@ -254,9 +254,7 @@ const PATHS: ReadPath[] = [
     name: 'SimilarRecipesSection — P as the source recipe',
     run: () => SimilarRecipesSection({ slugOrId: P, limit: 10 }),
     sees: (r) => r?.props.initialResult.success === true,
-    // #128: getRecipe denies an admin another user's private recipe, so the page
-    // shows no section there; the section is never looser than the action.
-    admitted: (r, role) => (role === 'admin' ? r === null : r?.props.initialResult.success),
+    // An admin reads every recipe (`recipe-public.ts`), so the page shows the section.
     normalize: (r) => r?.props.initialResult ?? null,
   },
   {

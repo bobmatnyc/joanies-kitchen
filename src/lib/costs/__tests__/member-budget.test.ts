@@ -132,7 +132,11 @@ describe('a member share', () => {
   });
 
   it('parallel requests cannot pass the share together', async () => {
-    const results = await Promise.allSettled(Array.from({ length: 10 }, () => guard(0.5)));
+    // The user is given here: vitest loads the real `next/headers`, not the mock, when a
+    // module imports it several times at once, and code outside a request is not limited.
+    const results = await Promise.allSettled(
+      Array.from({ length: 10 }, () => withSpendingUser('cook', () => guard(0.5)))
+    );
     expect(allowed(results)).toBe(perUserUsd / 0.5);
     expect((await counted())['user:cook']).toBe(perUserUsd);
   });
@@ -223,9 +227,9 @@ describe('withChatCostTracking for a member', () => {
     const chat = { completions: { create } };
     const { completions } = withChatCostTracking({ chat } as unknown as OpenAI, 'openrouter').chat;
     await completions.create({ model: 'openai/gpt-4o', messages: [] });
-    expect(create.mock.lastCall).toMatchObject([{ max_tokens: 4096 }]);
+    expect(create.mock.lastCall?.at(0)).toMatchObject({ max_tokens: 4096 });
     await completions.create({ model: 'openai/gpt-4o', messages: [], max_tokens: 700 });
-    expect(create.mock.lastCall).toMatchObject([{ max_tokens: 700 }]);
+    expect(create.mock.lastCall?.at(0)).toMatchObject({ max_tokens: 700 });
     await completions.create({ model: 'openai/gpt-4o', messages: [], max_completion_tokens: 9 });
     expect(create.mock.lastCall?.at(0)).not.toHaveProperty('max_tokens');
   });
