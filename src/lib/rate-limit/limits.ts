@@ -52,3 +52,40 @@ export type RateLimitBucket = keyof typeof RATE_LIMITS;
 
 /** Shared key for callers whose IP cannot be read; they share one budget (fail closed). */
 export const UNKNOWN_IP_KEY = 'ip:unknown';
+
+const HOUR_SEC = 3_600;
+const DAY_SEC = 86_400;
+const MB = 1024 * 1024;
+
+export interface MemberLimitRule {
+  unit: 'count' | 'bytes';
+  limit: number;
+  windowSec: number;
+}
+
+export interface MemberLimit {
+  /** Names the refused thing in the message: "You have reached the limit for <label>." */
+  label: string;
+  /** Longest window first, so a refusal names the latest time that applies. */
+  rules: readonly MemberLimitRule[];
+}
+
+/**
+ * Limits on what one member writes, counted per user id. A session and an API key
+ * of the same user share the count. Admins are exempt. Windows align to UTC.
+ */
+export const MEMBER_LIMITS = {
+  'image-upload': {
+    label: 'image uploads',
+    rules: [
+      // About 40 recipes with five photos each.
+      { unit: 'count', limit: 200, windowSec: DAY_SEC },
+      // 200 photos at a typical 1.5 MB, or 60 at the 5 MB maximum.
+      { unit: 'bytes', limit: 300 * MB, windowSec: DAY_SEC },
+      // One photo a minute for a whole hour.
+      { unit: 'count', limit: 60, windowSec: HOUR_SEC },
+    ],
+  },
+} as const satisfies Record<string, MemberLimit>;
+
+export type MemberAction = keyof typeof MEMBER_LIMITS;

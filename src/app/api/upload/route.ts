@@ -9,27 +9,37 @@
  * Authentication: Requires a signed-in session
  * File constraints:
  * - Max size: 5MB per image
- * - Allowed types: image/jpeg, image/png, image/webp
+ * - Allowed types: image/jpeg, image/png, image/webp, checked from the content too
+ * Limits per user (jk-T0e): `MEMBER_LIMITS['image-upload']`
  */
 
 import { put } from '@vercel/blob';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
+import { reserveMemberUsage } from '@/lib/rate-limit/member-limits';
+import { refusalResponse } from '@/lib/rate-limit/refusal';
 import { getSessionUserId } from '@/lib/session-user';
+import {
+  IMAGE_EXTENSIONS,
+  type ImageType,
+  readBodyWithin,
+  sniffImageType,
+} from '@/lib/uploads/image-body';
 
 // Configuration
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
+/** The file plus room for the multipart boundaries and headers. */
+const MAX_BODY_SIZE = MAX_FILE_SIZE + 64 * 1024;
 const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const BLOB_FOLDER = 'recipe-images';
 
 /**
  * Generate unique filename with timestamp and random string
  */
-function generateUniqueFilename(originalName: string): string {
+function generateUniqueFilename(type: ImageType): string {
   const timestamp = Date.now();
   const randomString = Math.random().toString(36).substring(2, 8);
-  const extension = originalName.split('.').pop() || 'png';
-  return `${timestamp}-${randomString}.${extension}`;
+  return `${timestamp}-${randomString}.${IMAGE_EXTENSIONS[type]}`;
 }
 
 /**
@@ -67,7 +77,9 @@ function validateFile(file: File): { valid: boolean; error?: string } {
  * - 401: Not authenticated
  * - 400: No file provided
  * - 413: File too large (>5MB)
- * - 415: Unsupported file type
+ * - 415: Unsupported declared type, or content that is not one of the allowed types
+ * - 429: Upload limit reached (Retry-After)
+ * - 503: The upload limit could not be checked
  * - 500: Upload failure
  */
 export async function POST(request: NextRequest) {
@@ -82,11 +94,22 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Step 2: Parse multipart form data
-    const formData = await request.formData();
-    const file = formData.get('file') as File | null;
+    // Step 2: Parse multipart form data, reading no more than the size limit
+    const body = await readBodyWithin(request, MAX_BODY_SIZE);
+    if (!body) {
+      return NextResponse.json(
+        { success: false, error: 'File size exceeds 5MB limit.' },
+        { status: 413 }
+      );
+    }
+    const formData = await new Response(body, {
+      headers: { 'Content-Type': request.headers.get('content-type') ?? '' },
+    })
+      .formData()
+      .catch(() => null);
+    const file = formData?.get('file');
 
-    if (!file) {
+    if (!file || typeof file === 'string') {
       return NextResponse.json(
         { success: false, error: 'No file provided. Please include a file in the request.' },
         { status: 400 }
@@ -104,15 +127,31 @@ export async function POST(request: NextRequest) {
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
+    // The content decides the stored type: browsers take `file.type` from the file name.
+    const contentType = sniffImageType(buffer);
+    if (!contentType) {
+      return NextResponse.json(
+        { success: false, error: 'This file is not a JPEG, PNG or WebP image.' },
+        { status: 415 }
+      );
+    }
+
+    // jk-T0e: counted before the store, by the session's user id.
+    const usage = await reserveMemberUsage('image-upload', userId, { bytes: buffer.byteLength });
+    if (usage.refusal) return refusalResponse(usage.refusal);
+
     // Step 5: Generate unique filename
-    const filename = generateUniqueFilename(file.name);
+    const filename = generateUniqueFilename(contentType);
     const blobPath = `${BLOB_FOLDER}/${filename}`;
 
     // Step 6: Upload to Vercel Blob
-    const blob = await put(blobPath, buffer, {
-      access: 'public',
-      contentType: file.type,
-    });
+    let blob: Awaited<ReturnType<typeof put>>;
+    try {
+      blob = await put(blobPath, buffer, { access: 'public', contentType });
+    } catch (error) {
+      await usage.release(); // nothing was stored
+      throw error;
+    }
 
     // Step 7: Return success response
     return NextResponse.json(
