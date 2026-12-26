@@ -16,7 +16,7 @@ export const metadata: Metadata = {
   alternates: { canonical: '/privacy' },
 };
 
-const EFFECTIVE_DATE = 'October 28, 2026';
+const EFFECTIVE_DATE = 'December 26, 2026';
 
 export default function PrivacyPage() {
   return (
@@ -72,6 +72,7 @@ export default function PrivacyPage() {
           <li>your fridge inventory, and the usage and food-waste records it keeps;</li>
           <li>which recipes you view and when.</li>
         </ul>
+        <p>Joanie&apos;s Kitchen administrators can view recipes you mark as private.</p>
         <p>
           If you create an API key, we store its name, a hash of the key, its permissions and its
           last use, and for each request made with it, the IP address and user agent.
