@@ -13,7 +13,7 @@ import {
   CommandList,
 } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import type { Recipe } from '@/lib/db/schema';
+import type { PublicRecipe as Recipe } from '@/lib/recipe-public-shape';
 
 export interface RecipeSearchDialogProps {
   recipes: Recipe[];

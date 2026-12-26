@@ -10,7 +10,8 @@ import { getRecipes } from '@/app/actions/recipes';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import type { MealWithRecipes, Recipe, ShoppingList } from '@/lib/db/schema';
+import type { MealWithRecipes, ShoppingList } from '@/lib/db/schema';
+import type { PublicRecipe as Recipe } from '@/lib/recipe-public-shape';
 import { useSessionUser } from '@/lib/use-session-user';
 import {
   createGuestShoppingList,

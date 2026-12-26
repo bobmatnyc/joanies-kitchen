@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { type Chef, chefRecipes, chefs, type NewChef } from '@/lib/db/chef-schema';
 import { recipes } from '@/lib/db/schema';
 import { type ParsedChef, type ParsedRecipe, parseChef, parseRecipe } from '@/lib/db/transformers';
+import { type PublicRecipeField, toPublicRecipe } from '@/lib/recipe-public-shape';
 import {
   ANONYMOUS_VIEWER,
   type RecipeViewer,
@@ -83,7 +84,7 @@ export class ChefService {
     chefId: string,
     options?: { limit?: number; offset?: number },
     viewer: RecipeViewer = ANONYMOUS_VIEWER
-  ): Promise<ParsedRecipe[]> {
+  ): Promise<Pick<ParsedRecipe, PublicRecipeField>[]> {
     const { limit = 24, offset = 0 } = options || {};
 
     const chefRecipesData = await db
@@ -102,7 +103,7 @@ export class ChefService {
       .limit(limit)
       .offset(offset);
 
-    return chefRecipesData.map((cr) => parseRecipe(cr.recipe));
+    return chefRecipesData.map((cr) => toPublicRecipe(parseRecipe(cr.recipe)));
   }
 
   /**

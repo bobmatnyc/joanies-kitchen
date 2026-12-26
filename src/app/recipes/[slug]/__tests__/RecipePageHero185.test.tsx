@@ -34,7 +34,7 @@ vi.mock('@/app/actions/recipe-views', () => ({
   getRecipeViewCount: vi.fn(async () => 0),
   trackRecipeView: vi.fn(async () => undefined),
 }));
-vi.mock('@/app/actions/user-profiles', () => ({ getProfileByUserId: vi.fn(async () => null) }));
+vi.mock('@/app/actions/user-profiles', () => ({ getRecipeAuthor: vi.fn(async () => null) }));
 // Page sections unrelated to the hero image.
 vi.mock('@/components/admin/AdminContentActions', () => ({ AdminContentActions: () => null }));
 vi.mock('@/components/admin/AdminEditMode', () => ({

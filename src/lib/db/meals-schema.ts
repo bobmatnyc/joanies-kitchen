@@ -11,6 +11,7 @@ import {
   varchar,
 } from 'drizzle-orm/pg-core';
 import { createInsertSchema, createSelectSchema } from 'drizzle-zod';
+import type { PublicRecipe } from '@/lib/recipe-public-shape';
 import { recipes } from './schema';
 
 /**
@@ -245,7 +246,7 @@ export const selectMealTemplateSchema = createSelectSchema(mealTemplates);
 
 // Extended types with relations
 export type MealWithRecipes = Meal & {
-  recipes: (MealRecipe & { recipe: typeof recipes.$inferSelect })[];
+  recipes: (MealRecipe & { recipe: PublicRecipe })[];
 };
 
 export type ShoppingListItem = {

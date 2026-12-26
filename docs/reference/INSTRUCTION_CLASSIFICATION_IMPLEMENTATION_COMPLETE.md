@@ -51,7 +51,6 @@ src/lib/ai/instruction-classifier.ts
 src/app/actions/classify-instructions.ts
 ```
 - `classifyRecipe(recipeId)` - Classify a single recipe
-- `getInstructionMetadata(recipeId)` - Retrieve classifications
 - `isRecipeClassified(recipeId)` - Check classification status
 
 ### Scripts
@@ -131,18 +130,12 @@ pnpm tsx scripts/validate-classifications.ts
 ### 4. Use in Server Actions
 
 ```typescript
-import { classifyRecipe, getInstructionMetadata } from '@/app/actions/classify-instructions';
+import { classifyRecipe } from '@/app/actions/classify-instructions';
 
 // Classify a recipe
 const result = await classifyRecipe(recipeId);
 if (result.success) {
   console.log('Classification:', result.metadata);
-}
-
-// Get existing classification
-const existing = await getInstructionMetadata(recipeId);
-if (existing.success) {
-  console.log('Metadata:', existing.metadata);
 }
 ```
 

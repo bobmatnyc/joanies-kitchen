@@ -1,19 +1,14 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { getRecipesPaginated, type PaginationParams } from '@/app/actions/recipes';
-import { isPublicRecipe } from '@/lib/recipe-public';
 
 /**
  * #32: a response that carries a private recipe is for its owner or an admin
  * only, so a shared cache (CDN) must not store it. Public-only responses keep
  * the shared cache.
  */
-function cacheControlFor(
-  recipes: Array<{ is_public: boolean | null; moderation_status?: string | null }>
-): string {
-  // #102: a hidden (rejected) recipe is not public either.
-  return recipes.some((r) => !isPublicRecipe(r))
-    ? 'private, no-store'
-    : 'public, s-maxage=60, stale-while-revalidate=120';
+function cacheControlFor(publicOnly: boolean | undefined): string {
+  // #102: a hidden (rejected) recipe is not public either; the action decides on the full rows.
+  return publicOnly ? 'public, s-maxage=60, stale-while-revalidate=120' : 'private, no-store';
 }
 
 /**
@@ -61,7 +56,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(result.data, {
       // #32: never let a shared cache store a private recipe.
-      headers: { 'Cache-Control': cacheControlFor(result.data.recipes) },
+      headers: { 'Cache-Control': cacheControlFor(result.publicOnly) },
     });
   } catch (error) {
     console.error('Pagination API error:', error);
@@ -132,7 +127,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(result.data, {
       // #32: never let a shared cache store a private recipe.
-      headers: { 'Cache-Control': cacheControlFor(result.data.recipes) },
+      headers: { 'Cache-Control': cacheControlFor(result.publicOnly) },
     });
   } catch (error) {
     console.error('Pagination API GET error:', error);

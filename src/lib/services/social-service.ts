@@ -8,6 +8,7 @@ import { recipeComments, recipeForks, recipes } from '@/lib/db/schema';
 import { userProfiles } from '@/lib/db/user-discovery-schema';
 import type { ProfileIdentity } from '@/lib/ensure-user-profile';
 import * as favoritesCore from '@/lib/favorites';
+import { type PublicRecipe, toPublicRecipe } from '@/lib/recipe-public-shape';
 import { ANONYMOUS_VIEWER, type RecipeViewer } from '@/lib/recipe-visibility';
 
 type Recipe = typeof recipes.$inferSelect;
@@ -78,10 +79,10 @@ export class SocialService {
   async getFavorites(
     userId: string,
     viewer: RecipeViewer = ANONYMOUS_VIEWER
-  ): Promise<(typeof recipes.$inferSelect)[]> {
+  ): Promise<PublicRecipe[]> {
     // #41: only recipes the viewer may read
     const rows = await favoritesCore.listFavorites(userId, viewer);
-    return rows.map((r) => r.recipe);
+    return rows.map((r) => toPublicRecipe(r.recipe));
   }
 
   /**

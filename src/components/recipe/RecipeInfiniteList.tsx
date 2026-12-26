@@ -4,7 +4,7 @@ import { AlertCircle, Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PaginationMetadata, RecipeFilters } from '@/app/actions/recipes';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import type { Recipe } from '@/lib/db/schema';
+import type { PublicRecipe as Recipe } from '@/lib/recipe-public-shape';
 import { RecipeCard } from './RecipeCard';
 
 interface RecipeInfiniteListProps {

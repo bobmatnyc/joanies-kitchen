@@ -28,13 +28,13 @@ function searchResponse(result: SemanticSearchResult) {
  * {
  *   query: string,
  *   mode?: 'semantic' | 'hybrid',
- *   options?: SearchOptions
+ *   options?: SearchOptions   (limit: 1-50, default 20)
  * }
  *
  * Response:
  * {
  *   success: boolean,
- *   recipes: RecipeWithSimilarity[],
+ *   recipes: RecipeWithSimilarity[],   (public recipe fields plus scores)
  *   error?: string
  * }
  */
@@ -85,7 +85,8 @@ export async function GET(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams;
     const query = searchParams.get('q');
     const mode = searchParams.get('mode') || 'semantic';
-    const limit = parseInt(searchParams.get('limit') || '20', 10);
+    // A missing or non-number limit is NaN; the action applies its default and maximum.
+    const limit = Number.parseInt(searchParams.get('limit') ?? '', 10);
     // #96 D57: calibrated cutoff — no (or a non-number) minSimilarity leaves it
     // undefined, so search applies SEARCH_MIN_SIMILARITY plus the relative trim.
     const rawMinSimilarity = Number.parseFloat(searchParams.get('minSimilarity') ?? '');

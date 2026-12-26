@@ -9,6 +9,7 @@ import {
 } from '@/lib/account-deletion/guarded-insert';
 import { db } from '@/lib/db';
 import { type NewRecipe, type Recipe, recipes } from '@/lib/db/schema';
+import { type PublicRecipe, toPublicRecipe } from '@/lib/recipe-public-shape';
 import { canViewRecipe, getRecipeViewer, recipeVisibilityCondition } from '@/lib/recipe-visibility';
 import { canonicalizeSourceUrl } from '@/lib/recipes/dedup';
 import { getSessionUserId } from '@/lib/session-user';
@@ -175,7 +176,7 @@ export async function cloneRecipe(originalRecipeId: string, modifications?: Clon
  * Get the original recipe that this recipe was cloned from
  * Parses the source field to extract original recipe ID
  */
-export async function getOriginalRecipe(recipeId: string): Promise<Recipe | null> {
+export async function getOriginalRecipe(recipeId: string): Promise<PublicRecipe | null> {
   try {
     // #32: both the fork and its original must be readable by the caller.
     const viewer = await getRecipeViewer();
@@ -198,7 +199,9 @@ export async function getOriginalRecipe(recipeId: string): Promise<Recipe | null
       .where(eq(recipes.id, originalRecipeId))
       .limit(1);
 
-    return originalRecipe && canViewRecipe(originalRecipe, viewer) ? originalRecipe : null;
+    return originalRecipe && canViewRecipe(originalRecipe, viewer)
+      ? toPublicRecipe(originalRecipe)
+      : null;
   } catch (error) {
     console.error('Error fetching original recipe:', error);
     return null;
@@ -233,7 +236,7 @@ export async function hasUserClonedRecipe(recipeId: string): Promise<boolean> {
 /**
  * Get all recipes that were cloned from a specific recipe
  */
-export async function getRecipeForks(recipeId: string): Promise<Recipe[]> {
+export async function getRecipeForks(recipeId: string): Promise<PublicRecipe[]> {
   try {
     const forks = await db
       .select()
@@ -247,7 +250,7 @@ export async function getRecipeForks(recipeId: string): Promise<Recipe[]> {
       )
       .orderBy(recipes.created_at);
 
-    return forks;
+    return forks.map(toPublicRecipe);
   } catch (error) {
     console.error('Error fetching recipe forks:', error);
     return [];

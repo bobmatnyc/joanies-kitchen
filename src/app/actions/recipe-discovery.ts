@@ -34,6 +34,7 @@ import {
   type RecipeDiscoveryOptions,
   type RecipeMetadata,
 } from '@/lib/recipe-discovery-steps';
+import { toViewerRecipe, type ViewerRecipe } from '@/lib/recipe-public-shape';
 import {
   CanonicalUrlConflictError,
   withCanonicalConflict,
@@ -58,7 +59,7 @@ export type {
 
 export interface DiscoveryResult {
   success: boolean;
-  recipes: Recipe[];
+  recipes: ViewerRecipe[];
   stats: {
     searched: number;
     validated: number;
@@ -197,7 +198,7 @@ async function saveDiscoveredRecipe(
 
 interface StoredDuplicate {
   refusal: { error: string; duplicateOf?: string };
-  recipe?: Recipe;
+  recipe?: ViewerRecipe;
 }
 
 /**
@@ -223,7 +224,8 @@ async function duplicateOutcome(match: DuplicateMatch, userId: string): Promise<
   const recipe = await db.query.recipes.findFirst({
     where: (recipes, { eq }) => eq(recipes.id, match.id),
   });
-  return { refusal, recipe };
+  // The stored recipe may belong to another user.
+  return { refusal, recipe: recipe && toViewerRecipe(recipe, { userId, isAdmin: false }) };
 }
 
 // ============================================================================
@@ -255,7 +257,7 @@ export async function discoverRecipes(
   let failed = 0;
   let skipped = 0;
   // #220: declared outside the try, so a mid-batch refusal still returns earlier saves.
-  const discoveredRecipes: Recipe[] = [];
+  const discoveredRecipes: ViewerRecipe[] = [];
 
   try {
     // Step 1: Search for recipe URLs
@@ -413,7 +415,7 @@ export async function discoverRecipes(
  */
 export async function discoverRecipeFromUrl(url: string): Promise<{
   success: boolean;
-  recipe?: Recipe;
+  recipe?: ViewerRecipe;
   error?: string;
   errorCode?: string;
   /** #135: set when `recipe` is the stored recipe this URL duplicates; nothing was inserted. */

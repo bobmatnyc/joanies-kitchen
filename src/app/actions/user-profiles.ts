@@ -1,6 +1,6 @@
 'use server';
 
-import { and, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, or, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { authorNotPendingDeletion } from '@/lib/account-deletion';
 import { db } from '@/lib/db';
@@ -17,6 +17,9 @@ import {
   PENDING_DELETION_PROFILE_ERROR,
 } from '@/lib/ensure-user-profile';
 import { publicRecipe } from '@/lib/recipe-public';
+import { toPublicRecipe } from '@/lib/recipe-public-shape';
+import { getRecipeViewer, recipeVisibilityCondition } from '@/lib/recipe-visibility';
+import { boundedListLimit, boundedOffset } from '@/lib/search/result-limits';
 import { getSessionUser, getSessionUserId } from '@/lib/session-user';
 import { isUniqueViolation, toErrorMessage } from '@/lib/utils/error-handling';
 
@@ -168,31 +171,36 @@ export async function getCurrentUserProfile(): Promise<UserProfile | null> {
   }
 }
 
-/**
- * Get user profile by userId (users.id)
- */
-export async function getProfileByUserId(targetUserId: string): Promise<UserProfile | null> {
-  try {
-    const currentUserId = await getSessionUserId();
+/** The recipe author's public name and profile handle. */
+export interface RecipeAuthor {
+  username: string;
+  display_name: string;
+}
 
-    const [profile] = await db
-      .select()
-      .from(userProfiles)
-      .where(eq(userProfiles.user_id, targetUserId))
+/**
+ * Why: the recipe page credits the author, and the recipe response does not carry the owner id.
+ * What: the owner's profile name when the caller may read the recipe and the profile is public
+ * (or the caller's own); otherwise null.
+ * Test: `src/app/actions/__tests__/public-recipe-shape.test.ts`
+ */
+export async function getRecipeAuthor(recipeId: string): Promise<RecipeAuthor | null> {
+  try {
+    const { recipes } = await import('@/lib/db/schema');
+    const viewer = await getRecipeViewer();
+    const visibleProfile = viewer.userId
+      ? or(eq(userProfiles.is_public, true), eq(userProfiles.user_id, viewer.userId))
+      : eq(userProfiles.is_public, true);
+
+    const [author] = await db
+      .select({ username: userProfiles.username, display_name: userProfiles.display_name })
+      .from(recipes)
+      .innerJoin(userProfiles, eq(userProfiles.user_id, recipes.user_id))
+      .where(and(eq(recipes.id, recipeId), recipeVisibilityCondition(viewer), visibleProfile))
       .limit(1);
 
-    if (!profile) {
-      return null;
-    }
-
-    // If profile is private and not the current user's profile, return null
-    if (!profile.is_public && profile.user_id !== currentUserId) {
-      return null;
-    }
-
-    return profile;
+    return author ?? null;
   } catch (error) {
-    console.error('Error fetching profile by userId:', error);
+    console.error('Error fetching recipe author:', error);
     return null;
   }
 }
@@ -416,11 +424,11 @@ export async function getUserRecipes(
       .from(recipes)
       .where(visibilityCondition)
       .orderBy(...orderByClause)
-      .limit(options?.limit || 24)
-      .offset(options?.offset || 0);
+      .limit(boundedListLimit(options?.limit, 24))
+      .offset(boundedOffset(options?.offset));
 
     return {
-      recipes: userRecipes,
+      recipes: userRecipes.map(toPublicRecipe),
       total,
     };
   } catch (error) {

@@ -12,9 +12,17 @@ import { deleteRecipesWithChefRecount } from '@/lib/chef-recipe-count';
 import { db } from '@/lib/db';
 import { type NewRecipe, type Recipe, recipes } from '@/lib/db/schema';
 import { isPublicRecipe, publicRecipe } from '@/lib/recipe-public';
+import { type PublicRecipe, toPublicRecipe, toViewerRecipe } from '@/lib/recipe-public-shape';
 import { getRecipeViewer, recipeVisibilityCondition } from '@/lib/recipe-visibility';
 import { withCanonicalConflict } from '@/lib/recipes/canonical-url-conflict';
 import { duplicateRefusal } from '@/lib/recipes/dedup';
+import {
+  boundedInt,
+  boundedListLimit,
+  MAX_LIST_RESULTS,
+  MAX_PAGE,
+  MAX_UNPAGED_RESULTS,
+} from '@/lib/search/result-limits';
 import { getSessionUserId } from '@/lib/session-user';
 import { toErrorMessage } from '@/lib/utils/error-handling';
 import { toRecipeInt } from '@/lib/utils/recipe-int';
@@ -140,7 +148,9 @@ export async function getRecipes(selectedTags?: string[]) {
       });
     }
 
-    return { success: true, data: filteredResults };
+    // Signed in, every row is the caller's own.
+    const data: PublicRecipe[] = userId ? filteredResults : filteredResults.map(toPublicRecipe);
+    return { success: true, data };
   } catch (error) {
     console.error('Failed to fetch recipes:', error);
     return { success: false, error: 'Failed to fetch recipes' };
@@ -150,7 +160,8 @@ export async function getRecipes(selectedTags?: string[]) {
 // Get a single recipe by ID or slug
 export async function getRecipe(idOrSlug: string) {
   try {
-    const userId = await getSessionUserId();
+    const viewer = await getRecipeViewer();
+    const { userId } = viewer;
 
     // Try to fetch by slug first (SEO-friendly)
     let recipe = await db
@@ -179,7 +190,7 @@ export async function getRecipe(idOrSlug: string) {
       return { success: false, error: 'Recipe not found' };
     }
 
-    return { success: true, data: recipeData };
+    return { success: true, data: toViewerRecipe(recipeData, viewer) };
   } catch (error) {
     console.error('Failed to fetch recipe:', error);
     return { success: false, error: 'Failed to fetch recipe' };
@@ -189,7 +200,8 @@ export async function getRecipe(idOrSlug: string) {
 // Get a recipe by slug (SEO-friendly lookup)
 export async function getRecipeBySlug(slug: string) {
   try {
-    const userId = await getSessionUserId();
+    const viewer = await getRecipeViewer();
+    const { userId } = viewer;
     const recipe = await db
       .select()
       .from(recipes)
@@ -207,14 +219,14 @@ export async function getRecipeBySlug(slug: string) {
       return { success: false, error: 'Recipe not found' };
     }
 
-    return { success: true, data: recipeData };
+    return { success: true, data: toViewerRecipe(recipeData, viewer) };
   } catch (error) {
     console.error('Failed to fetch recipe by slug:', error);
     return { success: false, error: 'Failed to fetch recipe' };
   }
 }
 
-// Search recipes
+// Search recipes. No row limit: /api/v1/recipes filters, sorts, counts and then pages these rows.
 export async function searchRecipes(query: string) {
   try {
     const userId = await getSessionUserId();
@@ -238,7 +250,7 @@ export async function searchRecipes(query: string) {
       .where(and(searchConditions, accessCondition, isNull(recipes.deleted_at)))
       .orderBy(desc(recipes.created_at));
 
-    return { success: true, data: searchResults };
+    return { success: true, data: searchResults.map(toPublicRecipe) };
   } catch (error) {
     console.error('Failed to search recipes:', error);
     return { success: false, error: 'Failed to search recipes' };
@@ -473,9 +485,10 @@ export async function getPublicRecipes() {
       .select()
       .from(recipes)
       .where(publicRecipe)
-      .orderBy(desc(recipes.created_at));
+      .orderBy(desc(recipes.created_at))
+      .limit(MAX_UNPAGED_RESULTS);
 
-    return { success: true, data: publicRecipes };
+    return { success: true, data: publicRecipes.map(toPublicRecipe) };
   } catch (error) {
     console.error('Failed to fetch public recipes:', error);
     return { success: false, error: 'Failed to fetch public recipes' };
@@ -583,7 +596,10 @@ export async function getSharedRecipes(selectedTags?: string[]) {
       });
     }
 
-    return { success: true, data: filteredResults };
+    return {
+      success: true,
+      data: filteredResults.slice(0, MAX_UNPAGED_RESULTS).map(toPublicRecipe),
+    };
   } catch (error) {
     console.error('Failed to fetch shared recipes:', error);
     return { success: false, error: 'Failed to fetch shared recipes' };
@@ -597,9 +613,10 @@ export async function getSystemRecipes() {
       .select()
       .from(recipes)
       .where(and(publicRecipe, eq(recipes.is_system_recipe, true)))
-      .orderBy(desc(recipes.created_at));
+      .orderBy(desc(recipes.created_at))
+      .limit(MAX_UNPAGED_RESULTS);
 
-    return { success: true, data: systemRecipes };
+    return { success: true, data: systemRecipes.map(toPublicRecipe) };
   } catch (error) {
     console.error('Failed to fetch system recipes:', error);
     return { success: false, error: 'Failed to fetch system recipes' };
@@ -737,7 +754,7 @@ export interface PaginationMetadata {
 }
 
 export interface PaginatedRecipeResponse {
-  recipes: Recipe[];
+  recipes: PublicRecipe[];
   pagination: PaginationMetadata;
 }
 
@@ -838,6 +855,7 @@ export async function getTopRatedRecipes({
   category?: RecipeCategory;
   subcategory?: string;
 } = {}) {
+  limit = boundedListLimit(limit, 50);
   try {
     // Query recipes ordered by rating (system + user average)
     // Fetch more than limit to account for filtering
@@ -881,7 +899,7 @@ export async function getTopRatedRecipes({
     }
 
     // Return only the requested limit
-    return filtered.slice(0, limit);
+    return filtered.slice(0, limit).map(toPublicRecipe);
   } catch (error) {
     console.error('Failed to fetch top recipes:', error);
     return [];
@@ -902,6 +920,7 @@ export async function getResourcefulRecipes({
   limit?: number;
   minScore?: number;
 } = {}) {
+  limit = boundedListLimit(limit, 8);
   try {
     const resourcefulRecipes = await db
       .select()
@@ -924,7 +943,7 @@ export async function getResourcefulRecipes({
       )
       .limit(limit);
 
-    return resourcefulRecipes;
+    return resourcefulRecipes.map(toPublicRecipe);
   } catch (error) {
     console.error('Failed to fetch resourceful recipes:', error);
     return [];
@@ -1030,7 +1049,7 @@ export async function getRecipesOfTheDay() {
       : [];
 
     // Step 3: Select from candidates using seeded selection (deterministic)
-    const recipesOfTheDay: Recipe[] = [];
+    const recipesOfTheDay: PublicRecipe[] = [];
 
     // Always include the main
     recipesOfTheDay.push(selectedMain);
@@ -1103,7 +1122,7 @@ export async function getRecipesOfTheDay() {
       }
     }
 
-    return recipesOfTheDay;
+    return recipesOfTheDay.map(toPublicRecipe);
   } catch (error) {
     console.error('Failed to fetch recipes of the day:', error);
     return [];
@@ -1111,9 +1130,6 @@ export async function getRecipesOfTheDay() {
 }
 
 // Get recipes with pagination, filtering, and sorting
-/** Largest page `getRecipesPaginated` returns; matches the /api/recipes/paginated cap. */
-const MAX_RECIPES_PAGE_SIZE = 100;
-
 export async function getRecipesPaginated({
   page = 1,
   limit = 24,
@@ -1122,6 +1138,8 @@ export async function getRecipesPaginated({
 }: PaginationParams): Promise<{
   success: boolean;
   data?: PaginatedRecipeResponse;
+  /** True when every row is one any visitor may see, so a shared cache may store the page. */
+  publicOnly?: boolean;
   error?: string;
 }> {
   try {
@@ -1129,10 +1147,8 @@ export async function getRecipesPaginated({
     const viewer = await getRecipeViewer();
     const userId = viewer.userId;
     // A server action is callable directly, so cap the page size here, not only in the API route.
-    page = Number.isFinite(page) ? Math.max(1, Math.floor(page)) : 1;
-    limit = Number.isFinite(limit)
-      ? Math.min(MAX_RECIPES_PAGE_SIZE, Math.max(1, Math.floor(limit)))
-      : 24;
+    page = boundedInt(page, { max: MAX_PAGE, fallback: 1 });
+    limit = boundedInt(limit, { max: MAX_LIST_RESULTS, fallback: 24 });
     const offset = (page - 1) * limit;
 
     // Build WHERE conditions
@@ -1280,8 +1296,9 @@ export async function getRecipesPaginated({
 
     return {
       success: true,
+      publicOnly: filteredResults.every(isPublicRecipe),
       data: {
-        recipes: filteredResults,
+        recipes: filteredResults.map(toPublicRecipe),
         pagination: {
           page,
           limit,

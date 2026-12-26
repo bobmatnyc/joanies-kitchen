@@ -57,8 +57,8 @@ import {
 } from '@/components/ui/client-dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import type { Recipe } from '@/lib/db/schema';
 import { withRetryAfter } from '@/lib/rate-limit/retry-message';
+import type { ViewerRecipe as Recipe } from '@/lib/recipe-public-shape';
 import { toast } from '@/lib/toast';
 
 interface PipelineProgress {

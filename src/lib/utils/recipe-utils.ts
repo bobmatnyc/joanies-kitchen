@@ -1,4 +1,4 @@
-import type { Recipe } from '@/lib/db/schema';
+import type { ViewerRecipe } from '@/lib/recipe-public-shape';
 import { getRecipeImageUrls, toUsableImageUrl } from '@/lib/utils/recipe-image';
 
 // Helper function to safely parse a field that could be JSON array or plain text
@@ -90,7 +90,7 @@ function _safeJsonParse(value: string | any[], fallback: any[] = []): any[] {
 }
 
 // Helper function to parse JSON fields for client-side use
-export function parseRecipe(recipe: Recipe) {
+export function parseRecipe(recipe: ViewerRecipe) {
   return {
     ...recipe,
     ingredients: safeParseArray(recipe.ingredients),

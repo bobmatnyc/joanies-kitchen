@@ -5,7 +5,7 @@
  * signals to produce the most relevant search results for users.
  */
 
-import type { Recipe } from '@/lib/db/schema';
+import type { ViewerRecipe as Recipe } from '@/lib/recipe-public-shape';
 import {
   calculateCompletenessScore,
   calculateEngagementScore,

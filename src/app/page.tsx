@@ -23,7 +23,7 @@ import { SharedRecipeCarousel } from '@/components/recipe/SharedRecipeCarousel';
 import { RecipeOfTheDay } from '@/components/recipe-of-the-day';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import type { Recipe } from '@/lib/db/schema';
+import type { PublicRecipe as Recipe } from '@/lib/recipe-public-shape';
 
 export default function Home() {
   const router = useRouter();

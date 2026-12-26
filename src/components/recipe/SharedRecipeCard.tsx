@@ -16,7 +16,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import type { Recipe } from '@/lib/db/schema';
+import type { PublicRecipe as Recipe } from '@/lib/recipe-public-shape';
 import { toast } from '@/lib/toast';
 import { parseRecipeTags, resolveRecipeImage } from '@/lib/utils/recipe-image';
 

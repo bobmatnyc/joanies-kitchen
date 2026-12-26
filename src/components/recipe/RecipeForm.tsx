@@ -16,7 +16,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import type { Recipe } from '@/lib/db/schema';
+import type { PublicRecipe as Recipe } from '@/lib/recipe-public-shape';
 import { toast } from '@/lib/toast';
 import { getRecipeImageUrls, parseRecipeTags } from '@/lib/utils/recipe-image';
 import { safeParseArray } from '@/lib/utils/recipe-utils';

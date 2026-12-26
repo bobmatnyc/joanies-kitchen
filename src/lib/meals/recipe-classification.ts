@@ -5,7 +5,7 @@
  * Ensures recipes appear in the most relevant course section.
  */
 
-import type { Recipe } from '@/lib/db/schema';
+import type { PublicRecipe as Recipe } from '@/lib/recipe-public-shape';
 import type { CourseCategory } from './type-guards';
 
 /**
