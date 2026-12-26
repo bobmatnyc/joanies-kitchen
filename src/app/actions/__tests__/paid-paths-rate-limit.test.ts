@@ -255,7 +255,13 @@ beforeAll(async () => {
   state.db = app.db;
   await app.db
     .insert(recipes)
-    .values({ id: MAIN_RECIPE, user_id: 'user-paid-1', name: 'Stew', is_public: true } as never);
+    .values({
+      id: MAIN_RECIPE,
+      user_id: 'user-paid-1',
+      name: 'Stew',
+      is_public: true,
+      moderation_status: 'approved',
+    } as never);
 });
 
 afterAll(async () => {

@@ -83,6 +83,7 @@ function row(
     ingredients: '[]',
     instructions: '[]',
     is_public: opts.isPublic ?? true,
+    moderation_status: 'approved' as const,
     is_system_recipe: false,
     fork_count: 0,
     like_count: 0,

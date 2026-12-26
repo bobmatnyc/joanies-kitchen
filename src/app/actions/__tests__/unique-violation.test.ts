@@ -92,6 +92,7 @@ beforeEach(async () => {
     ingredients: '["1 cup water"]',
     instructions: '[]',
     is_public: true,
+    moderation_status: 'approved' as const,
   });
   state.sessionUserId.mockResolvedValue(OWNER);
   vi.spyOn(console, 'error').mockImplementation(() => {});

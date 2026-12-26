@@ -13,7 +13,7 @@ import { db } from '@/lib/db';
 import { recipeComments, recipeForks, recipes } from '@/lib/db/schema';
 import { userProfiles } from '@/lib/db/user-discovery-schema';
 import { type PublicRecipe, toPublicRecipe } from '@/lib/recipe-public-shape';
-import { canViewRecipe, getRecipeViewer } from '@/lib/recipe-visibility';
+import { canViewRecipe, getRecipeViewer, isRecipeViewable } from '@/lib/recipe-visibility';
 import { forkRecipeUnlessPendingDeletion } from '@/lib/services/social-service';
 import { getSessionUserId } from '@/lib/session-user';
 import { toErrorMessage } from '@/lib/utils/error-handling';
@@ -90,6 +90,8 @@ export async function forkRecipe(
  */
 export async function getRecipeForkCount(recipeId: string): Promise<DataResult<number>> {
   try {
+    if (!(await isRecipeViewable(recipeId))) return { success: true, data: 0 };
+
     const result = await db
       .select({ count: count() })
       .from(recipeForks)
@@ -132,6 +134,7 @@ export async function getOriginalRecipe(
       .select({
         is_public: recipes.is_public,
         moderation_status: recipes.moderation_status,
+        deleted_at: recipes.deleted_at,
         user_id: recipes.user_id,
       })
       .from(recipes)
@@ -182,6 +185,10 @@ export async function addRecipeComment(
       return { success: false, error: 'Comment cannot be empty' };
     }
 
+    if (!(await isRecipeViewable(recipeId))) {
+      return { success: false, error: 'Recipe not found' };
+    }
+
     // #208: refused in the insert statement itself for an account pending deletion.
     const { row: comment } = await insertUnlessPendingDeletion(
       recipeComments,
@@ -227,6 +234,8 @@ export async function getRecipeComments(
   recipeId: string
 ): Promise<DataResult<RecipeCommentWithProfile[]>> {
   try {
+    if (!(await isRecipeViewable(recipeId))) return { success: true, data: [] };
+
     const commentsWithProfiles = await db
       .select({
         id: recipeComments.id,
@@ -384,6 +393,8 @@ export async function deleteRecipeComment(commentId: string): Promise<SuccessRes
  */
 export async function getRecipeCommentCount(recipeId: string): Promise<DataResult<number>> {
   try {
+    if (!(await isRecipeViewable(recipeId))) return { success: true, data: 0 };
+
     const result = await db
       .select({ count: count() })
       .from(recipeComments)

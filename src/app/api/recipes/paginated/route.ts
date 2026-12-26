@@ -2,9 +2,8 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { getRecipesPaginated, type PaginationParams } from '@/app/actions/recipes';
 
 /**
- * #32: a response that carries a private recipe is for its owner or an admin
- * only, so a shared cache (CDN) must not store it. Public-only responses keep
- * the shared cache.
+ * #32: rows and totals depend on the viewer, so a shared cache (CDN) stores only
+ * a signed-out answer whose rows are all public.
  */
 function cacheControlFor(publicOnly: boolean | undefined): string {
   // #102: a hidden (rejected) recipe is not public either; the action decides on the full rows.

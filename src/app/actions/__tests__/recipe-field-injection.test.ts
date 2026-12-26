@@ -101,7 +101,11 @@ const INJECTED: Record<string, unknown> = {
 };
 
 // #33: columns createRecipe fills with its own value rather than dropping.
-const SERVER_VALUE: Record<string, unknown> = { user_id: OWNER, slug: 'server-slug' };
+const SERVER_VALUE: Record<string, unknown> = {
+  user_id: OWNER,
+  slug: 'server-slug',
+  moderation_status: 'pending',
+};
 
 function signedIn(isAdmin: boolean) {
   mocks.isAdmin = isAdmin;
@@ -120,6 +124,20 @@ beforeEach(() => {
 // the admin case below still asserts user_id.
 const CREATE_FIELDS = Object.keys(INJECTED).filter((f) => !(f in SERVER_VALUE));
 
+describe('createRecipe sets the review status itself', () => {
+  it.each([
+    ['a user', false, 'pending'],
+    ['an admin', true, 'approved'],
+  ])('%s', async (_who, isAdmin, expected) => {
+    signedIn(isAdmin);
+    for (const moderation_status of ['approved', 'rejected', undefined]) {
+      mocks.inserted = [];
+      await createRecipe({ ...BASE, moderation_status } as never);
+      expect(mocks.inserted[0].moderation_status).toBe(expected);
+    }
+  });
+});
+
 describe('#33 createRecipe ignores server-controlled fields from a non-admin', () => {
   it.each(CREATE_FIELDS)('ignores %s', async (field) => {
     signedIn(false);
@@ -134,7 +152,10 @@ describe('#33 createRecipe ignores server-controlled fields from a non-admin', (
 });
 
 describe('#33 updateRecipe ignores server-controlled fields from a non-admin owner', () => {
-  it.each(Object.keys(INJECTED).filter((f) => f !== 'slug'))('ignores %s', async (field) => {
+  it.each(
+    // The server computes moderation_status itself: recipe-edit-review.test.ts.
+    Object.keys(INJECTED).filter((f) => f !== 'slug' && f !== 'moderation_status')
+  )('ignores %s', async (field) => {
     signedIn(false);
     const result = await updateRecipe(RECIPE_ID, {
       name: 'Stew',

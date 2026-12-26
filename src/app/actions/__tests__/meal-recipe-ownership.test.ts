@@ -83,6 +83,7 @@ function recipeRow(id: string, prep: number, cook: number) {
     prep_time: prep,
     cook_time: cook,
     is_public: true,
+    moderation_status: 'approved' as const,
     created_at: T0,
     updated_at: T0,
   };

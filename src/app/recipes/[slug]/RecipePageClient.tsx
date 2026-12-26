@@ -66,6 +66,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { recipeReviewLabel } from '@/lib/recipe-review-status';
 import { buildRecipeJsonLd } from '@/lib/recipes/recipe-json-ld';
 import { type RecipeSourceContext, resolveRecipeSource } from '@/lib/recipes/recipe-source';
 import { getBaseUrl } from '@/lib/site-url';
@@ -458,6 +459,8 @@ ${tagLabels ? `\nTags: ${tagLabels}` : ''}
     return <NotFound />;
   }
 
+  const reviewLabel = recipeReviewLabel(recipe.is_public, recipe.moderation_status);
+
   // #185: never empty; a placeholder hero carries the placeholder's own alt text.
   const hero = getRecipeHero(recipe);
 
@@ -760,6 +763,17 @@ ${tagLabels ? `\nTags: ${tagLabels}` : ''}
             </div>
           )}
         </div>
+
+        {reviewLabel && (
+          <div role="status" className="mb-6 rounded-lg border bg-muted p-4">
+            <p className="font-semibold">{reviewLabel.label}</p>
+            <p className="text-sm text-muted-foreground">
+              {isOwner
+                ? reviewLabel.description
+                : 'This recipe is not public. Its owner and administrators can see it.'}
+            </p>
+          </div>
+        )}
 
         {/* Fork Attribution - show if this recipe was forked from another */}
         {originalRecipe && (

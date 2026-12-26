@@ -306,16 +306,16 @@ describe('user recipe writes keep canonical_source_url in step with source (#142
   });
 
   it('copyRecipeToCollection keeps the source and stores null: the original holds the key (D09)', async () => {
-    await client.exec(`INSERT INTO "recipes" (id, user_id, name, ingredients, instructions, source, is_public)
-      VALUES ('pub-1', '${ADMIN}', 'Public Stew', '[]', '[]', '${VARIANT}', true)`);
+    await client.exec(`INSERT INTO "recipes" (id, user_id, name, ingredients, instructions, source, is_public, moderation_status)
+      VALUES ('pub-1', '${ADMIN}', 'Public Stew', '[]', '[]', '${VARIANT}', true, 'approved')`);
     state.sessionUserId = USER;
     const res = await copyRecipeToCollection('pub-1');
     expect(await stored(idOf(res))).toEqual({ source: VARIANT, canonical_source_url: null });
   });
 
   it('cloneRecipe stores null: its source is the fork note, not the original URL', async () => {
-    await client.exec(`INSERT INTO "recipes" (id, user_id, name, ingredients, instructions, source, canonical_source_url, is_public)
-      VALUES ('pub-2', '${ADMIN}', 'Public Stew', '[]', '[]', '${VARIANT}', 'https://a.com/stew', true)`);
+    await client.exec(`INSERT INTO "recipes" (id, user_id, name, ingredients, instructions, source, canonical_source_url, is_public, moderation_status)
+      VALUES ('pub-2', '${ADMIN}', 'Public Stew', '[]', '[]', '${VARIANT}', 'https://a.com/stew', true, 'approved')`);
     state.sessionUserId = USER;
     const res = await cloneRecipe('pub-2');
     expect(await stored(idOf(res))).toEqual({

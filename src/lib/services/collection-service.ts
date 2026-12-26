@@ -20,6 +20,7 @@ import {
   type RecipeViewer,
   recipeVisibilityCondition,
 } from '@/lib/recipe-visibility';
+import { withVisibleCollectionCounts } from '@/lib/visible-recipe-counts';
 
 /**
  * CollectionService - Business logic for recipe collections
@@ -45,7 +46,12 @@ export class CollectionService {
       ? eq(collections.user_id, userId)
       : and(eq(collections.user_id, userId), eq(collections.is_public, true));
 
-    return db.select().from(collections).where(query).orderBy(desc(collections.created_at));
+    const rows = await db
+      .select()
+      .from(collections)
+      .where(query)
+      .orderBy(desc(collections.created_at));
+    return withVisibleCollectionCounts(rows, { userId, isAdmin: false });
   }
 
   /**
@@ -83,8 +89,11 @@ export class CollectionService {
       .from(collections)
       .where(and(eq(collections.id, id), ownerVisibleTo(collections.user_id, viewerId)))
       .limit(1);
+    if (!collection) return null;
 
-    return collection || null;
+    const viewer = { userId: viewerId ?? null, isAdmin: false };
+    const [counted] = await withVisibleCollectionCounts([collection], viewer);
+    return counted;
   }
 
   /**
@@ -297,13 +306,14 @@ export class CollectionService {
    */
   async findPublic(limit = 20, offset = 0): Promise<Collection[]> {
     // #213: a public listing omits owners whose deletion is pending.
-    return db
+    const rows = await db
       .select()
       .from(collections)
       .where(and(eq(collections.is_public, true), authorNotPendingDeletion(collections.user_id)))
       .orderBy(desc(collections.created_at))
       .limit(limit)
       .offset(offset);
+    return withVisibleCollectionCounts(rows, ANONYMOUS_VIEWER);
   }
 
   /**

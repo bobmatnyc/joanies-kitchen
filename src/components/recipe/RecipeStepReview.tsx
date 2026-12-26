@@ -275,7 +275,7 @@ export function RecipeStepReview({ formData, updateFormData, onEditStep }: Recip
               </Label>
               <p className="text-sm text-muted-foreground">
                 {formData.isPublic
-                  ? 'Visible to everyone immediately'
+                  ? 'Visible to everyone after a review'
                   : 'Only visible to you (recommended for first submission)'}
               </p>
             </div>
@@ -290,9 +290,8 @@ export function RecipeStepReview({ formData, updateFormData, onEditStep }: Recip
         {/* Moderation Notice */}
         <div className="bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
           <p className="text-sm text-blue-900 dark:text-blue-100">
-            <strong>Note:</strong> While you can make your recipe public immediately, we recommend
-            starting with private visibility. This allows you to review and refine your recipe
-            before sharing it with the community.
+            <strong>Note:</strong> A public recipe appears on the site after a review. We recommend
+            starting with private visibility, so you can refine your recipe before you share it.
           </p>
         </div>
       </div>

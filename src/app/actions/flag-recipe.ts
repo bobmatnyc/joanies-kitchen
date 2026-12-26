@@ -25,7 +25,9 @@ import {
 import { db } from '@/lib/db';
 import { recipeComments, recipeFlags, recipeRatings, recipes } from '@/lib/db/schema';
 import { enforceRateLimit } from '@/lib/rate-limit';
-import { findViewableRecipe, getRecipeViewer } from '@/lib/recipe-visibility';
+import { moderatedAtOnHide, statusOnUnhide } from '@/lib/recipe-content-review';
+import { refreshRecipeSurfaces } from '@/lib/recipe-surfaces';
+import { findViewableRecipe, getRecipeViewer, isRecipeViewable } from '@/lib/recipe-visibility';
 import { applyReviewFlagAction } from '@/lib/review-moderation';
 import { getSessionUserId } from '@/lib/session-user';
 import { toErrorMessage } from '@/lib/utils/error-handling';
@@ -167,6 +169,8 @@ export async function flagRecipe(
  */
 export async function getFlagCount(recipeId: string): Promise<number> {
   try {
+    if (!(await isRecipeViewable(recipeId))) return 0;
+
     const result = await db
       .select({ count: count() })
       .from(recipeFlags)
@@ -488,6 +492,7 @@ export async function actOnRecipeFlag(
         rating_id: recipeFlags.rating_id,
         status: recipeFlags.status,
         recipeRowId: recipes.id,
+        recipeSlug: recipes.slug,
       })
       .from(recipeFlags)
       .leftJoin(recipes, eq(recipeFlags.recipe_id, recipes.id))
@@ -532,22 +537,23 @@ export async function actOnRecipeFlag(
 
     if (action === 'unhide') {
       // #102: undo of hide. Only `rejected` hides a recipe and hide never touches
-      // `is_public`, so `approved` restores exactly the prior visibility.
+      // `is_public`, so `approved` restores exactly the prior visibility. A recipe whose
+      // content was not approved, or that changed while hidden, waits for review.
       const restored = await db
         .update(recipes)
         .set({
-          moderation_status: 'approved',
+          moderation_status: statusOnUnhide,
           moderated_by: userId,
           moderated_at: now,
           updated_at: now,
         })
         .where(and(eq(recipes.id, flag.recipe_id), eq(recipes.moderation_status, 'rejected')))
-        .returning({ id: recipes.id });
+        .returning({ id: recipes.id, slug: recipes.slug });
       if (restored.length === 0) {
         return { success: false, error: 'Recipe is not hidden' };
       }
       revalidatePath('/admin/flags');
-      revalidatePath(`/recipes/${flag.recipe_id}`);
+      refreshRecipeSurfaces(restored);
       return { success: true };
     }
 
@@ -581,7 +587,7 @@ export async function actOnRecipeFlag(
           ? {
               moderation_status: 'rejected' as const,
               moderated_by: userId,
-              moderated_at: now,
+              moderated_at: moderatedAtOnHide(now),
               updated_at: now,
             }
           : { deleted_at: now, deleted_by: userId, updated_at: now };
@@ -597,7 +603,9 @@ export async function actOnRecipeFlag(
 
     console.log(`[Flag Queue] Admin ${userId} applied ${action} to flag ${flagId}`);
     revalidatePath('/admin/flags');
-    revalidatePath(`/recipes/${flag.recipe_id}`);
+    if (action !== 'dismiss') {
+      refreshRecipeSurfaces([{ id: flag.recipe_id, slug: flag.recipeSlug }]);
+    }
 
     return { success: true };
   } catch (error: unknown) {

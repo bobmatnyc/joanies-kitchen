@@ -1,11 +1,11 @@
 'use server';
 
-import { and, eq, inArray, or } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
 import { db } from '@/lib/db';
 import { recipes } from '@/lib/db/schema';
-import { publicRecipe } from '@/lib/recipe-public';
+import { ownRecipe, publicOrOwnRecipe } from '@/lib/recipe-public';
 import { getSessionUserId } from '@/lib/session-user';
 import { generateRecipeFilename, recipeToMarkdown } from '@/lib/utils/markdown-formatter';
 
@@ -17,12 +17,7 @@ export async function exportRecipeAsMarkdown(recipeId: string) {
 
   // Fetch the recipe - allow public recipes or user's own recipes
   const recipe = await db.query.recipes.findFirst({
-    where: userId
-      ? or(
-          and(eq(recipes.id, recipeId), eq(recipes.user_id, userId)),
-          and(eq(recipes.id, recipeId), publicRecipe)
-        )
-      : and(eq(recipes.id, recipeId), publicRecipe),
+    where: and(eq(recipes.id, recipeId), publicOrOwnRecipe(userId)),
   });
 
   if (!recipe) {
@@ -56,7 +51,7 @@ export async function exportRecipesAsZip(recipeIds: string[]) {
 
   // Fetch all selected recipes
   const selectedRecipes = await db.query.recipes.findMany({
-    where: and(inArray(recipes.id, recipeIds), eq(recipes.user_id, userId)),
+    where: and(inArray(recipes.id, recipeIds), ownRecipe(userId)),
   });
 
   if (selectedRecipes.length === 0) {
@@ -94,7 +89,7 @@ export async function exportAllRecipesAsZip() {
 
   // Fetch all user recipes
   const userRecipes = await db.query.recipes.findMany({
-    where: eq(recipes.user_id, userId),
+    where: ownRecipe(userId),
   });
 
   if (userRecipes.length === 0) {
@@ -129,12 +124,7 @@ export async function exportRecipeAsPDF(recipeId: string) {
 
   // Fetch the recipe - allow public recipes or user's own recipes
   const recipe = await db.query.recipes.findFirst({
-    where: userId
-      ? or(
-          and(eq(recipes.id, recipeId), eq(recipes.user_id, userId)),
-          and(eq(recipes.id, recipeId), publicRecipe)
-        )
-      : and(eq(recipes.id, recipeId), publicRecipe),
+    where: and(eq(recipes.id, recipeId), publicOrOwnRecipe(userId)),
   });
 
   if (!recipe) {

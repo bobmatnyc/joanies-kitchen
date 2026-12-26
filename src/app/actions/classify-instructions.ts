@@ -6,11 +6,12 @@
 
 'use server';
 
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { requireAdmin } from '@/lib/admin';
 import { classifyAndStoreRecipe } from '@/lib/ai/classify-recipe';
 import { db } from '@/lib/db';
 import { recipes } from '@/lib/db/schema';
+import { getRecipeViewer, recipeVisibilityCondition } from '@/lib/recipe-visibility';
 import type { InstructionMetadata } from '@/types/instruction-metadata';
 
 /**
@@ -36,7 +37,7 @@ export async function isRecipeClassified(recipeId: string): Promise<{
 }> {
   try {
     const recipe = await db.query.recipes.findFirst({
-      where: eq(recipes.id, recipeId),
+      where: and(eq(recipes.id, recipeId), recipeVisibilityCondition(await getRecipeViewer())),
       columns: {
         id: true,
         instruction_metadata: true,

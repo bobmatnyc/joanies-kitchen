@@ -135,8 +135,9 @@ export function ProfileDisplay({ profile, stats, isOwnProfile = false }: Profile
           </div>
           {isOwnProfile && stats.recipesCreated !== stats.publicRecipes && (
             <p className="text-xs text-gray-500 mt-4 text-center">
-              You have {stats.recipesCreated - stats.publicRecipes} private{' '}
-              {stats.recipesCreated - stats.publicRecipes === 1 ? 'recipe' : 'recipes'}
+              {stats.recipesCreated - stats.publicRecipes}{' '}
+              {stats.recipesCreated - stats.publicRecipes === 1 ? 'recipe is' : 'recipes are'}{' '}
+              private or waiting for review. Only you can see them.
             </p>
           )}
         </div>

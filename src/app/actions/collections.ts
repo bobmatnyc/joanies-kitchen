@@ -26,6 +26,7 @@ import {
 import { collectionService } from '@/lib/services/collection-service';
 import { getSessionUserId } from '@/lib/session-user';
 import { isUniqueViolation, toErrorMessage } from '@/lib/utils/error-handling';
+import { withVisibleCollectionCounts } from '@/lib/visible-recipe-counts';
 
 /**
  * Collection Server Actions
@@ -258,11 +259,13 @@ export async function getUserCollections(targetUserId?: string) {
       .orderBy(desc(collections.created_at));
 
     // #41: previews show only recipes this viewer may read.
-    const visible = recipeVisibilityCondition(await getRecipeViewer());
+    const viewer = await getRecipeViewer();
+    const visible = recipeVisibilityCondition(viewer);
+    const counted = await withVisibleCollectionCounts(userCollections, viewer);
 
     // For each collection, fetch first 4 recipes for cover image generation
     const collectionsWithRecipes = await Promise.all(
-      userCollections.map(async (collection) => {
+      counted.map(async (collection) => {
         const previewRecipes = await db
           .select({
             images: recipes.images,
@@ -331,6 +334,7 @@ export async function getCollectionById(collectionId: string) {
 
     return {
       ...collection,
+      recipe_count: collectionRecipesList.length,
       recipes: collectionRecipesList.map((cr) => ({
         ...toPublicRecipe(cr.recipe),
         position: cr.collectionRecipe.position,
@@ -406,6 +410,7 @@ export async function getCollectionBySlug(username: string, slug: string) {
     return {
       ...collection,
       ownerUsername: profile.username,
+      recipe_count: collectionRecipesList.length,
       recipes: collectionRecipesList.map((cr) => ({
         ...toPublicRecipe(cr.recipe),
         position: cr.collectionRecipe.position,
@@ -445,6 +450,14 @@ export async function getPublicCollections(limit = 20, offset = 0) {
 
     // #41: previews show only recipes this viewer may read.
     const visible = recipeVisibilityCondition(viewer);
+    const counts = new Map(
+      (
+        await withVisibleCollectionCounts(
+          publicCollections.map((c) => c.collection),
+          viewer
+        )
+      ).map((c) => [c.id, c.recipe_count])
+    );
 
     // For each collection, fetch first 4 recipes for cover image generation
     const collectionsWithRecipes = await Promise.all(
@@ -463,6 +476,7 @@ export async function getPublicCollections(limit = 20, offset = 0) {
 
         return {
           ...c.collection,
+          recipe_count: counts.get(c.collection.id) ?? 0,
           ownerUsername: c.profile.username,
           ownerDisplayName: c.profile.display_name,
           recipes: previewRecipes,

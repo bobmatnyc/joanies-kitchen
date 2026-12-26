@@ -64,6 +64,7 @@ beforeAll(async () => {
       ingredients: '[]',
       instructions: '[]',
       is_public: true,
+      moderation_status: 'approved' as const,
       is_system_recipe: false,
       created_at: t0,
       updated_at: t0,

@@ -33,6 +33,7 @@ function modalRecipe(fields: { ingredients: string; instructions: string; tags: 
     created_at: new Date('2026-01-01T00:00:00Z'),
     moderation_status: 'pending',
     submission_notes: null,
+    content_version: 'v1',
     ...fields,
   };
 }

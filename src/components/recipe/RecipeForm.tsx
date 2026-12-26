@@ -24,9 +24,11 @@ import { ImageUploader } from './ImageUploader';
 
 interface RecipeFormProps {
   recipe?: Recipe;
+  /** True when a content change sends this approved recipe back to review. */
+  editNeedsReview?: boolean;
 }
 
-export function RecipeForm({ recipe }: RecipeFormProps) {
+export function RecipeForm({ recipe, editNeedsReview = false }: RecipeFormProps) {
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -167,7 +169,17 @@ export function RecipeForm({ recipe }: RecipeFormProps) {
       }
 
       if (result.success && result.data) {
-        toast.success(recipe ? 'Recipe updated successfully' : 'Recipe created successfully');
+        const waits =
+          editNeedsReview &&
+          'moderation_status' in result.data &&
+          result.data.moderation_status === 'pending';
+        toast.success(
+          waits
+            ? 'Recipe updated. It waits for review, and only you can see it until it is approved.'
+            : recipe
+              ? 'Recipe updated successfully'
+              : 'Recipe created successfully'
+        );
         router.push(`/recipes/${result.data.id}`);
       } else {
         toast.error(result.error || 'Failed to save recipe');
@@ -405,11 +417,18 @@ export function RecipeForm({ recipe }: RecipeFormProps) {
               </div>
               <p className="text-sm text-muted-foreground mt-2">
                 {formData.isPublic
-                  ? 'This recipe is visible to everyone and can be copied by other users.'
+                  ? 'After a review, this recipe is visible to everyone and can be copied by other users.'
                   : 'This recipe is only visible to you.'}
               </p>
             </CardContent>
           </Card>
+        )}
+
+        {editNeedsReview && (
+          <p role="note" className="rounded-lg border bg-muted p-4 text-sm">
+            If you change the text, images, tags or links, this recipe waits for review again. Only
+            you can see it until it is approved.
+          </p>
         )}
 
         {/* Submit Button */}

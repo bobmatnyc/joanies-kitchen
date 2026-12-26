@@ -6,6 +6,8 @@ import { requireAdmin } from '@/lib/admin';
 import { deleteRecipesWithChefRecount } from '@/lib/chef-recipe-count';
 import { db } from '@/lib/db';
 import { recipes } from '@/lib/db/schema';
+import { publicRecipe } from '@/lib/recipe-public';
+import { refreshRecipeSurfaces } from '@/lib/recipe-surfaces';
 
 /**
  * Admin Server Actions
@@ -33,7 +35,7 @@ export async function getAdminRecipeStats() {
     const stats = await db
       .select({
         totalRecipes: count(),
-        publicRecipes: sql<number>`count(*) filter (where ${recipes.is_public} = true)`,
+        publicRecipes: sql<number>`count(*) filter (where ${publicRecipe})`,
         systemRecipes: sql<number>`count(*) filter (where ${recipes.is_system_recipe} = true)`,
         privateRecipes: sql<number>`count(*) filter (where ${recipes.is_public} = false)`,
         aiGeneratedRecipes: sql<number>`count(*) filter (where ${recipes.is_ai_generated} = true)`,
@@ -164,9 +166,7 @@ export async function adminToggleRecipePublic(id: string, isPublic: boolean) {
     }
 
     revalidatePath('/admin/recipes');
-    revalidatePath('/recipes');
-    revalidatePath('/shared');
-    revalidatePath(`/recipes/${id}`);
+    refreshRecipeSurfaces(result);
 
     return { success: true, data: result[0] };
   } catch (error) {
@@ -198,8 +198,7 @@ export async function adminToggleSystemRecipe(id: string, isSystem: boolean) {
     }
 
     revalidatePath('/admin/recipes');
-    revalidatePath('/shared');
-    revalidatePath(`/recipes/${id}`);
+    refreshRecipeSurfaces(result);
 
     return { success: true, data: result[0] };
   } catch (error) {
@@ -223,8 +222,7 @@ export async function adminDeleteRecipe(id: string) {
     }
 
     revalidatePath('/admin/recipes');
-    revalidatePath('/recipes');
-    revalidatePath('/shared');
+    refreshRecipeSurfaces(result);
 
     return { success: true, data: result[0] };
   } catch (error) {
@@ -256,8 +254,7 @@ export async function adminBulkTogglePublic(ids: string[], isPublic: boolean) {
       .returning();
 
     revalidatePath('/admin/recipes');
-    revalidatePath('/recipes');
-    revalidatePath('/shared');
+    refreshRecipeSurfaces(result);
 
     return {
       success: true,
@@ -287,8 +284,7 @@ export async function adminBulkDeleteRecipes(ids: string[]) {
     const result = await deleteRecipesWithChefRecount(ids);
 
     revalidatePath('/admin/recipes');
-    revalidatePath('/recipes');
-    revalidatePath('/shared');
+    refreshRecipeSurfaces(result);
 
     return {
       success: true,
@@ -324,7 +320,7 @@ export async function getUsersWithRecipes() {
       .select({
         userId: recipes.user_id,
         recipeCount: count(),
-        publicRecipeCount: sql<number>`count(*) filter (where ${recipes.is_public} = true)`,
+        publicRecipeCount: sql<number>`count(*) filter (where ${publicRecipe})`,
         systemRecipeCount: sql<number>`count(*) filter (where ${recipes.is_system_recipe} = true)`,
         latestRecipeDate: sql<Date>`max(${recipes.created_at})`,
       })

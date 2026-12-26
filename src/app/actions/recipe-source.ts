@@ -5,13 +5,12 @@ import { db } from '@/lib/db';
 import { chefRecipes, chefs } from '@/lib/db/chef-schema';
 import { recipeSources, recipes } from '@/lib/db/schema';
 import { userProfiles } from '@/lib/db/user-discovery-schema';
-import { isPublicRecipe } from '@/lib/recipe-public';
+import { canViewRecipe, getRecipeViewer } from '@/lib/recipe-visibility';
 import type {
   RecipeSourceAuthor,
   RecipeSourceChef,
   RecipeSourceContext,
 } from '@/lib/recipes/recipe-source';
-import { getSessionUserId } from '@/lib/session-user';
 
 /**
  * Tdb: show recipe source (Bob 2026-11-09)
@@ -28,7 +27,7 @@ export async function getRecipeSourceContext(
   recipeId: string
 ): Promise<RecipeSourceContext | null> {
   try {
-    const userId = await getSessionUserId();
+    const viewer = await getRecipeViewer();
     const [row] = await db
       .select({
         user_id: recipes.user_id,
@@ -51,7 +50,7 @@ export async function getRecipeSourceContext(
       .limit(1);
 
     // Same rule as getRecipe (#134): a hidden recipe answers like a missing one.
-    if (!row || (!isPublicRecipe(row) && row.user_id !== userId)) return null;
+    if (!row || !canViewRecipe(row, viewer)) return null;
 
     const [links, profile] = await Promise.all([
       db

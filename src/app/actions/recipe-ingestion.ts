@@ -15,6 +15,7 @@ import { db } from '@/lib/db';
 import { chefs } from '@/lib/db/chef-schema';
 import { type NewRecipe, recipes } from '@/lib/db/schema';
 import { scrapeRecipePage } from '@/lib/firecrawl';
+import { newRecipeStatus } from '@/lib/recipe-public';
 import { withCanonicalConflict } from '@/lib/recipes/canonical-url-conflict';
 import { canonicalizeSourceUrl, duplicateRefusal } from '@/lib/recipes/dedup';
 import { knownRecipeResult } from '@/lib/recipes/ingest-single-recipe';
@@ -238,6 +239,7 @@ export async function saveIngestedRecipe(recipeData: {
       slug,
       is_public: recipeData.is_public ?? true,
       is_system_recipe: recipeData.is_system_recipe ?? true,
+      moderation_status: newRecipeStatus(true), // admin or system import
       license: (recipeData.license as any) || 'ALL_RIGHTS_RESERVED',
       is_ai_generated: false, // Ingested from external source
     };

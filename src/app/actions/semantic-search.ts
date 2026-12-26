@@ -13,11 +13,12 @@ import { db } from '@/lib/db';
 import { findSimilarRecipes, getRecipeEmbedding } from '@/lib/db/embeddings';
 import { recipes } from '@/lib/db/schema';
 import { enforceRateLimit, type RateLimitBucket } from '@/lib/rate-limit';
-import { publicRecipe, systemRecipe } from '@/lib/recipe-public';
+import { publicOrOwnRecipe } from '@/lib/recipe-public';
 import { type PublicRecipe, RECIPE_SHAPE_VERSION, toPublicRecipe } from '@/lib/recipe-public-shape';
 import {
   canViewRecipe,
   getRecipeViewer,
+  keepVisible,
   recipeViewerScope,
   recipeVisibilityCondition,
 } from '@/lib/recipe-visibility';
@@ -210,6 +211,8 @@ async function semanticSearchInternal(
     // #96 D57: calibrated cutoff; `??` keeps an explicit 0.
     const minSimilarity = options.minSimilarity ?? SEARCH_MIN_SIMILARITY;
 
+    const visible = publicOrOwnRecipe(options.includePrivate ? userId : null);
+
     // Generate cache key
     const cacheKey = searchCacheKey(query, options, userId);
 
@@ -219,7 +222,7 @@ async function semanticSearchInternal(
       if (ENABLE_CACHE_STATS) {
         console.log(`[Cache HIT] Semantic search: ${query.substring(0, 50)}`);
       }
-      return cached;
+      return { ...cached, recipes: await keepVisible(cached.recipes, visible) };
     }
 
     // #17: limit only cache misses; they are the calls that pay for an embedding.
@@ -262,19 +265,7 @@ async function semanticSearchInternal(
     }
 
     // Apply visibility filter
-    if (!options.includePrivate || !userId) {
-      // Only public or system recipes
-      const visibilityCondition = or(publicRecipe, systemRecipe);
-      if (visibilityCondition) {
-        conditions.push(visibilityCondition);
-      }
-    } else {
-      // Include user's private recipes + public/system recipes
-      const visibilityCondition = or(publicRecipe, systemRecipe, eq(recipes.user_id, userId));
-      if (visibilityCondition) {
-        conditions.push(visibilityCondition);
-      }
-    }
+    conditions.push(visible);
 
     // Fetch filtered recipes
     const filteredRecipes = await db
@@ -390,7 +381,10 @@ export async function findSimilarToRecipe(
       if (ENABLE_CACHE_STATS) {
         console.log(`[Cache HIT] Similar recipes: ${recipeId}`);
       }
-      return cached;
+      const visible = recipeVisibilityCondition(viewer);
+      return visible
+        ? { ...cached, recipes: await keepVisible(cached.recipes, visible) }
+        : cached;
     }
 
     // #17: limit cache misses per caller.
@@ -513,6 +507,7 @@ export async function hybridSearchRecipes(
     const userId = await getSessionUserId();
     const options = normalizeSearchOptions(requestedOptions);
     const { limit } = options;
+    const visible = publicOrOwnRecipe(options.includePrivate ? userId : null);
 
     // Generate cache key (use semantic cache with 'hybrid' prefix)
     const cacheKey = `hybrid:${searchCacheKey(query, options, userId)}`;
@@ -525,7 +520,13 @@ export async function hybridSearchRecipes(
       if (ENABLE_CACHE_STATS) {
         console.log(`[Cache HIT] Hybrid search: ${query.substring(0, 50)}`);
       }
-      return cached;
+      const current = await keepVisible(cached.recipes, visible);
+      const removed = cached.recipes.length - current.length;
+      return {
+        ...cached,
+        recipes: current,
+        mergedCount: cached.mergedCount === undefined ? undefined : cached.mergedCount - removed,
+      };
     }
 
     // #17: one limit check for the hybrid call; the inner semantic call skips it.
@@ -558,11 +559,7 @@ export async function hybridSearchRecipes(
     ];
 
     // Apply visibility filter for text search
-    if (!options.includePrivate || !userId) {
-      textConditions.push(or(publicRecipe, systemRecipe));
-    } else {
-      textConditions.push(or(publicRecipe, systemRecipe, eq(recipes.user_id, userId)));
-    }
+    textConditions.push(visible);
 
     const textResults = await db
       .select()
@@ -649,11 +646,6 @@ export async function getSearchSuggestions(
     const pattern = `%${partial}%`;
     const userId = await getSessionUserId();
 
-    // Build visibility conditions
-    const visibilityConditions = userId
-      ? or(publicRecipe, systemRecipe, eq(recipes.user_id, userId))
-      : or(publicRecipe, systemRecipe);
-
     // Get matching recipes
     const matches = await db
       .select({
@@ -669,7 +661,7 @@ export async function getSearchSuggestions(
             like(recipes.tags, pattern),
             like(recipes.cuisine, pattern)
           ),
-          visibilityConditions
+          publicOrOwnRecipe(userId)
         )
       )
       .limit(limit * 2);

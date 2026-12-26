@@ -22,6 +22,7 @@ import { saveRecipeEmbedding } from '@/lib/db/embeddings';
 import { recipes } from '@/lib/db/schema';
 import { scrapeRecipePage } from '@/lib/firecrawl';
 import { paidCallRefusal } from '@/lib/rate-limit/refusal';
+import { newRecipeStatus } from '@/lib/recipe-public';
 import { withCanonicalConflict } from '@/lib/recipes/canonical-url-conflict';
 import {
   canonicalizeSourceUrl,
@@ -297,7 +298,7 @@ export async function ingestSingleRecipe(
         qa_notes: null,
         qa_issues_found: null,
         qa_fixes_applied: null,
-        moderation_status: 'pending',
+        moderation_status: 'approved',
         moderation_notes: null,
         moderated_by: null,
         moderated_at: null,
@@ -345,6 +346,7 @@ export async function ingestSingleRecipe(
           is_ai_generated: false,
           is_public: true, // PUBLIC by default
           is_system_recipe: true, // #233: the route is admin-only
+          moderation_status: newRecipeStatus(true), // admin or system import
           license: 'PUBLIC_DOMAIN', // PUBLIC_DOMAIN by default
           source: url,
           canonical_source_url: canonicalizeSourceUrl(url), // #142: indexed dedup key

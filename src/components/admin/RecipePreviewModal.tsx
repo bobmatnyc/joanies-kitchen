@@ -31,6 +31,11 @@ interface Recipe {
   moderation_notes?: string | null;
   moderated_by?: string | null;
   moderated_at?: Date | null;
+  image_url?: string | null;
+  video_url?: string | null;
+  source?: string | null;
+  nutrition_info?: string | null;
+  content_version: string;
 }
 
 interface RecipePreviewModalProps {
@@ -217,6 +222,10 @@ export function RecipePreviewModal({
 
               {/* Metadata Info */}
               <div className="text-xs text-gray-500 pt-4 border-t">
+                {recipe.source && <p>Source: {recipe.source}</p>}
+                {recipe.video_url && <p>Video: {recipe.video_url}</p>}
+                {recipe.image_url && <p>Image: {recipe.image_url}</p>}
+                {recipe.nutrition_info && <p>Nutrition: {recipe.nutrition_info}</p>}
                 <p>Submitted: {new Date(recipe.created_at).toLocaleString()}</p>
                 <p>User ID: {recipe.user_id}</p>
                 <p>Status: {recipe.moderation_status}</p>
@@ -253,6 +262,7 @@ export function RecipePreviewModal({
       <ModerationActionDialog
         recipeId={recipe.id}
         recipeName={recipe.name}
+        contentVersion={recipe.content_version}
         action={currentAction}
         open={actionDialogOpen}
         onOpenChange={setActionDialogOpen}

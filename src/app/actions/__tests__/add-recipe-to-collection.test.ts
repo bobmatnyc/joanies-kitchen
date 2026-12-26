@@ -60,6 +60,7 @@ function recipeRow(id: string, userId: string, isPublic: boolean) {
     ingredients: '["1 cup water"]',
     instructions: '[]',
     is_public: isPublic,
+    moderation_status: 'approved' as const,
   };
 }
 

@@ -73,8 +73,8 @@ afterAll(async () => {
 beforeEach(async () => {
   await client.exec('DELETE FROM "recipes";');
   // `source` differs from the request URL, so only the canonical_source_url lookup matches.
-  await client.exec(`INSERT INTO "recipes" (id, user_id, name, ingredients, instructions, source, canonical_source_url, slug, is_public)
-    VALUES ('known-1', 'someone', 'Beef Stew', '[]', '[]', 'https://legacy.example/old', 'https://a.com/beef-stew', 'beef-stew', true)`);
+  await client.exec(`INSERT INTO "recipes" (id, user_id, name, ingredients, instructions, source, canonical_source_url, slug, is_public, moderation_status)
+    VALUES ('known-1', 'someone', 'Beef Stew', '[]', '[]', 'https://legacy.example/old', 'https://a.com/beef-stew', 'beef-stew', true, 'approved')`);
   state.scraped = [];
   state.parsed = [];
   vi.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -121,8 +121,8 @@ describe('ingestRecipeFromUrl known URL (#142)', () => {
 
   it('ignores a soft-deleted match and returns the live recipe holding the URL', async () => {
     await client.exec(`UPDATE "recipes" SET deleted_at = now() WHERE id = 'known-1'`);
-    await client.exec(`INSERT INTO "recipes" (id, user_id, name, ingredients, instructions, source, canonical_source_url, slug, is_public)
-      VALUES ('known-2', 'someone', 'Beef Stew', '[]', '[]', 'https://legacy.example/new', 'https://a.com/beef-stew', 'beef-stew-2', true)`);
+    await client.exec(`INSERT INTO "recipes" (id, user_id, name, ingredients, instructions, source, canonical_source_url, slug, is_public, moderation_status)
+      VALUES ('known-2', 'someone', 'Beef Stew', '[]', '[]', 'https://legacy.example/new', 'https://a.com/beef-stew', 'beef-stew-2', true, 'approved')`);
     const res = await ingestRecipeFromUrl('https://a.com/beef-stew');
     expect(res.existing).toMatchObject({ id: 'known-2', slug: 'beef-stew-2' });
     expect(state.scraped).toEqual([]);

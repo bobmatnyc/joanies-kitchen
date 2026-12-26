@@ -1,20 +1,23 @@
-import { and, eq, isNull, or, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNull, type SQL } from 'drizzle-orm';
 import { checkAdminAccess } from '@/lib/admin';
 import { db } from '@/lib/db';
 import { recipes } from '@/lib/db/schema';
-import { isPublicRecipe, publicRecipe } from '@/lib/recipe-public';
+import {
+  isPublicRecipe,
+  publicOrOwnRecipe,
+  type RecipeVisibilityFields,
+} from '@/lib/recipe-public';
 
 /**
- * Private-recipe read rule — #32.
+ * Applies the rule in `recipe-public.ts` to the current caller (#32).
  *
- * Why: several read paths returned recipes by id or by link table with no
- * visibility check, so a private recipe reached anonymous and other-user
- * callers. One rule, in one place, keeps every read path in agreement.
- * What: a private recipe (`is_public` not true) is visible only to its owner
- * and to an admin. Admin is read from `users.is_admin` by `checkAdminAccess()`
- * (#22), never from the JWT. Callers that deny must answer exactly as they do
- * for a nonexistent recipe.
- * Test: `src/app/actions/__tests__/private-recipe-visibility.test.ts`
+ * What: resolves the caller, then answers "may this caller read this recipe" in
+ * SQL and in memory. Admin is read from `users.is_admin` by `checkAdminAccess()`
+ * (#22), never from the JWT. Without a session, or when the lookup fails, the
+ * public rule applies. Callers that deny must answer exactly as they do for a
+ * nonexistent recipe.
+ * Test: `src/app/actions/__tests__/private-recipe-visibility.test.ts`,
+ * `src/lib/__tests__/recipe-visibility-rule.test.ts`
  */
 
 export interface RecipeViewer {
@@ -25,27 +28,24 @@ export interface RecipeViewer {
 /** A signed-out viewer: sees public recipes only. */
 export const ANONYMOUS_VIEWER: RecipeViewer = { userId: null, isAdmin: false };
 
-/** Resolves the current caller. Signed out or a failed admin lookup yields a non-admin viewer. */
+/** Resolves the current caller. Signed out or a failed lookup yields the public view. */
 export async function getRecipeViewer(): Promise<RecipeViewer> {
-  const { userId, isAdmin } = await checkAdminAccess();
-  return { userId, isAdmin: isAdmin && userId !== null };
+  try {
+    const { userId, isAdmin } = await checkAdminAccess();
+    return userId ? { userId, isAdmin: isAdmin === true } : ANONYMOUS_VIEWER;
+  } catch (error) {
+    console.error('[recipe-visibility] viewer lookup failed; using the public view:', error);
+    return ANONYMOUS_VIEWER;
+  }
 }
 
 /** True when the viewer may read this recipe row. */
 export function canViewRecipe(
-  recipe: {
-    is_public: boolean | null;
-    user_id: string;
-    moderation_status?: string | null;
-    deleted_at?: Date | null;
-  },
+  recipe: RecipeVisibilityFields & { user_id: string },
   viewer: RecipeViewer
 ): boolean {
-  // #103: a soft-deleted recipe is public to no one (isPublicRecipe); its
-  // owner and admins still see it, as with a rejected recipe.
-  // #102: a rejected (hidden) recipe is public to no one; its owner and admins still see it.
   if (isPublicRecipe(recipe) || viewer.isAdmin) return true;
-  return viewer.userId !== null && recipe.user_id === viewer.userId;
+  return viewer.userId !== null && recipe.user_id === viewer.userId && !recipe.deleted_at;
 }
 
 /**
@@ -53,9 +53,7 @@ export function canViewRecipe(
  * an admin (no restriction); drizzle's `and()` ignores an undefined operand.
  */
 export function recipeVisibilityCondition(viewer: RecipeViewer): SQL | undefined {
-  if (viewer.isAdmin) return undefined;
-  if (viewer.userId) return or(publicRecipe, eq(recipes.user_id, viewer.userId));
-  return publicRecipe;
+  return viewer.isAdmin ? undefined : publicOrOwnRecipe(viewer.userId);
 }
 
 /**
@@ -71,6 +69,38 @@ export async function findViewableRecipe(recipeId: string, viewer: RecipeViewer)
     .where(and(eq(recipes.id, recipeId), isNull(recipes.deleted_at)))
     .limit(1);
   return recipe && canViewRecipe(recipe, viewer) ? recipe : null;
+}
+
+/**
+ * True when the current caller may read this recipe. Gates data that hangs off a
+ * recipe id: comments, counts, tools, notes.
+ */
+export async function isRecipeViewable(recipeId: string): Promise<boolean> {
+  const viewer = await getRecipeViewer();
+  const rows = await db
+    .select({ id: recipes.id })
+    .from(recipes)
+    .where(
+      and(eq(recipes.id, recipeId), isNull(recipes.deleted_at), recipeVisibilityCondition(viewer))
+    )
+    .limit(1);
+  return rows.length > 0;
+}
+
+/**
+ * Why: search results are cached per process, so an entry can outlive a change of
+ * a recipe's status made in another process.
+ * What: keeps the rows that satisfy `visible` now, in order. One primary-key query.
+ */
+export async function keepVisible<T extends { id: string }>(rows: T[], visible: SQL): Promise<T[]> {
+  if (rows.length === 0) return rows;
+  const ids = rows.map((row) => row.id);
+  const current = await db
+    .select({ id: recipes.id })
+    .from(recipes)
+    .where(and(inArray(recipes.id, ids), visible));
+  const keep = new Set(current.map((row) => row.id));
+  return rows.filter((row) => keep.has(row.id));
 }
 
 /** Cache-key segment that separates viewers whose visible recipe sets differ. */

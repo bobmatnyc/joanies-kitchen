@@ -10,6 +10,7 @@ import {
   type RecipeViewer,
   recipeVisibilityCondition,
 } from '@/lib/recipe-visibility';
+import { withVisibleChefCounts } from '@/lib/visible-recipe-counts';
 
 /**
  * ChefService - Business logic for chef operations
@@ -35,7 +36,7 @@ export class ChefService {
       limit,
       offset,
     });
-    return rows.map(parseChef);
+    return (await withVisibleChefCounts(rows, ANONYMOUS_VIEWER)).map(parseChef);
   }
 
   /**
@@ -52,7 +53,7 @@ export class ChefService {
       limit,
       offset,
     });
-    return rows.map(parseChef);
+    return (await withVisibleChefCounts(rows, ANONYMOUS_VIEWER)).map(parseChef);
   }
 
   /**
@@ -62,8 +63,10 @@ export class ChefService {
     const chef = await db.query.chefs.findFirst({
       where: and(eq(chefs.slug, slug), eq(chefs.is_active, true)),
     });
+    if (!chef) return null;
 
-    return chef ? parseChef(chef) : null;
+    const [counted] = await withVisibleChefCounts([chef], ANONYMOUS_VIEWER);
+    return parseChef(counted);
   }
 
   /**
@@ -230,7 +233,7 @@ export class ChefService {
       limit,
     });
 
-    return results.map(parseChef);
+    return (await withVisibleChefCounts(results, ANONYMOUS_VIEWER)).map(parseChef);
   }
 }
 

@@ -6,6 +6,9 @@ import { Top50Tabs } from '@/components/recipes/Top50Tabs';
 import { Button } from '@/components/ui/button';
 import { getRecipeImageCandidates } from '@/lib/utils/recipe-image';
 
+// Status changes made in the app refresh this page at once; hourly covers any other write.
+export const revalidate = 3600;
+
 /**
  * Top 50 Recipes Page - Server Component
  *

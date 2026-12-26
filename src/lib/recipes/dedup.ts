@@ -254,6 +254,7 @@ export function isDisclosableDuplicate(match: DuplicateMatch, callerId: string):
     isPublicRecipe({
       is_public: match.is_public ?? null,
       moderation_status: match.moderation_status,
+      deleted_at: null, // every match is a live row
     })
   );
 }

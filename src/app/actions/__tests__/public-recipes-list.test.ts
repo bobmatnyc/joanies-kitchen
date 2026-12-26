@@ -54,6 +54,7 @@ function row(id: string, isPublic: boolean, name: string) {
     ingredients: '[]',
     instructions: '[]',
     is_public: isPublic,
+    moderation_status: 'approved' as const,
     is_system_recipe: false,
     fork_count: 0,
     like_count: 0,

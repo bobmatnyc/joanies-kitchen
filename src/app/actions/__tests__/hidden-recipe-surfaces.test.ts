@@ -79,7 +79,7 @@ beforeEach(async () => {
     .insert(ingredients)
     .values({ id: ING, name: 'salt', display_name: 'Salt', slug: 'salt' });
   await db.insert(schema.recipes).values([
-    row(SHOWN, { user_id: 'system', is_public: false, is_system_recipe: true }),
+    row(SHOWN, { user_id: 'system', is_system_recipe: true }),
     row(HIDDEN, {
       user_id: 'system',
       is_public: false,

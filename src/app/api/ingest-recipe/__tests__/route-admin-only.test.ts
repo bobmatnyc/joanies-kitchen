@@ -193,8 +193,17 @@ describe('POST /api/ingest-recipe is admin-only (#233)', () => {
     const res = await post(oneUrl());
     expect(res.status).toBe(201);
     const { recipe } = (await res.json()) as { recipe: { id: string } };
-    const rows = await client.query('SELECT user_id, is_system_recipe, is_public FROM "recipes"');
-    expect(rows.rows).toEqual([{ user_id: 'admin-1', is_system_recipe: true, is_public: true }]);
+    const rows = await client.query(
+      'SELECT user_id, is_system_recipe, is_public, moderation_status FROM "recipes"'
+    );
+    expect(rows.rows).toEqual([
+      {
+        user_id: 'admin-1',
+        is_system_recipe: true,
+        is_public: true,
+        moderation_status: 'approved',
+      },
+    ]);
     expect(recipe.id).toBeTruthy();
     expect(state.calls.filter((c) => c.startsWith('scrape:'))).toHaveLength(1);
     expect(await written()).toEqual({ recipes: 1, usage: 1 });

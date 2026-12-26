@@ -7,13 +7,21 @@ import {
   pendingDeletionRefusal,
 } from '@/lib/account-deletion/guarded-insert';
 import { checkAdminAccess } from '@/lib/admin';
-import { invalidateRecipeById, invalidateRecipeCaches } from '@/lib/cache';
 import { deleteRecipesWithChefRecount } from '@/lib/chef-recipe-count';
 import { db } from '@/lib/db';
 import { type NewRecipe, type Recipe, recipes } from '@/lib/db/schema';
-import { isPublicRecipe, publicRecipe } from '@/lib/recipe-public';
+import { keepLastGoodPage } from '@/lib/keep-last-good-page';
+import { statusAfterOwnerEdit, withoutUnchangedContent } from '@/lib/recipe-content-review';
+import {
+  isPublicRecipe,
+  newRecipeStatus,
+  ownRecipe,
+  publicOrOwnRecipe,
+  publicRecipe,
+} from '@/lib/recipe-public';
 import { type PublicRecipe, toPublicRecipe, toViewerRecipe } from '@/lib/recipe-public-shape';
-import { getRecipeViewer, recipeVisibilityCondition } from '@/lib/recipe-visibility';
+import { refreshRecipeSurfaces } from '@/lib/recipe-surfaces';
+import { canViewRecipe, getRecipeViewer, recipeVisibilityCondition } from '@/lib/recipe-visibility';
 import { withCanonicalConflict } from '@/lib/recipes/canonical-url-conflict';
 import { duplicateRefusal } from '@/lib/recipes/dedup';
 import {
@@ -26,7 +34,7 @@ import {
 import { getSessionUserId } from '@/lib/session-user';
 import { toErrorMessage } from '@/lib/utils/error-handling';
 import { toRecipeInt } from '@/lib/utils/recipe-int';
-import { hasAdminRecipeFields, pickRecipeWriteFields } from '@/lib/utils/recipe-write-fields'; // #33
+import { pickRecipeWriteFields } from '@/lib/utils/recipe-write-fields'; // #33
 import { generateUniqueSlug } from '@/lib/utils/slug';
 
 // Get all unique tags from recipes
@@ -37,12 +45,12 @@ export async function getAllTags() {
     // Get recipes based on user authentication
     // For authenticated users: their recipes + all public recipes
     // For non-authenticated users: only public recipes
-    const accessCondition = userId ? or(eq(recipes.user_id, userId), publicRecipe) : publicRecipe;
+    const accessCondition = publicOrOwnRecipe(userId);
 
     const allRecipes = await db
       .select({ tags: recipes.tags })
       .from(recipes)
-      .where(and(accessCondition, isNull(recipes.deleted_at)));
+      .where(accessCondition);
 
     // Extract and aggregate unique tags
     const tagSet = new Set<string>();
@@ -97,17 +105,7 @@ export async function getRecipes(selectedTags?: string[]) {
     const userId = await getSessionUserId();
 
     // Build conditions array
-    const conditions = [];
-
-    // CRITICAL: Exclude soft-deleted recipes
-    conditions.push(isNull(recipes.deleted_at));
-
-    // Add user/public condition
-    if (!userId) {
-      conditions.push(publicRecipe);
-    } else {
-      conditions.push(eq(recipes.user_id, userId));
-    }
+    const conditions = [userId ? ownRecipe(userId) : publicRecipe];
 
     // Add tag filtering conditions if tags are selected
     if (selectedTags && selectedTags.length > 0) {
@@ -161,7 +159,6 @@ export async function getRecipes(selectedTags?: string[]) {
 export async function getRecipe(idOrSlug: string) {
   try {
     const viewer = await getRecipeViewer();
-    const { userId } = viewer;
 
     // Try to fetch by slug first (SEO-friendly)
     let recipe = await db
@@ -186,7 +183,7 @@ export async function getRecipe(idOrSlug: string) {
     // Check if user has access to this recipe
     const recipeData = recipe[0];
     // #134: a hidden recipe answers exactly like a missing one; a distinct error is an existence oracle.
-    if (!isPublicRecipe(recipeData) && recipeData.user_id !== userId) {
+    if (!canViewRecipe(recipeData, viewer)) {
       return { success: false, error: 'Recipe not found' };
     }
 
@@ -201,7 +198,6 @@ export async function getRecipe(idOrSlug: string) {
 export async function getRecipeBySlug(slug: string) {
   try {
     const viewer = await getRecipeViewer();
-    const { userId } = viewer;
     const recipe = await db
       .select()
       .from(recipes)
@@ -215,7 +211,7 @@ export async function getRecipeBySlug(slug: string) {
     // Check if user has access to this recipe
     const recipeData = recipe[0];
     // #134: a hidden recipe answers exactly like a missing one; a distinct error is an existence oracle.
-    if (!isPublicRecipe(recipeData) && recipeData.user_id !== userId) {
+    if (!canViewRecipe(recipeData, viewer)) {
       return { success: false, error: 'Recipe not found' };
     }
 
@@ -242,12 +238,12 @@ export async function searchRecipes(query: string) {
 
     // For authenticated users, search their recipes and public recipes
     // For non-authenticated users, search only public recipes
-    const accessCondition = userId ? or(eq(recipes.user_id, userId), publicRecipe) : publicRecipe;
+    const accessCondition = publicOrOwnRecipe(userId);
 
     const searchResults = await db
       .select()
       .from(recipes)
-      .where(and(searchConditions, accessCondition, isNull(recipes.deleted_at)))
+      .where(and(searchConditions, accessCondition))
       .orderBy(desc(recipes.created_at));
 
     return { success: true, data: searchResults.map(toPublicRecipe) };
@@ -269,7 +265,7 @@ export async function createRecipe(
     }
 
     // #33: copy only allowlisted columns; admin-only ones need users.is_admin.
-    const isAdmin = hasAdminRecipeFields(data) && (await checkAdminAccess()).isAdmin;
+    const { isAdmin } = await checkAdminAccess();
     const allowed = pickRecipeWriteFields(data, isAdmin);
 
     // Generate unique slug from recipe name
@@ -280,6 +276,7 @@ export async function createRecipe(
       ...allowed, // #33: never the raw client payload
       name: data.name,
       user_id: userId,
+      moderation_status: newRecipeStatus(isAdmin),
       slug, // Add generated slug
       ingredients:
         typeof data.ingredients === 'string' ? data.ingredients : JSON.stringify(data.ingredients),
@@ -312,14 +309,7 @@ export async function createRecipe(
       return pendingDeletionRefusal('create recipes');
     }
 
-    // Invalidate all recipe-related caches
-    invalidateRecipeCaches();
-
-    // Revalidate all pages that display recipes
-    revalidatePath('/recipes');
-    revalidatePath('/shared'); // Public recipes page
-    revalidatePath('/'); // Homepage with shared recipes carousel
-    revalidatePath('/recipes/top-50'); // Top 50 page if recipe is highly rated
+    refreshRecipeSurfaces([guarded.row as Recipe]);
 
     // #220: allowed with no onConflict, so the row is set.
     return { success: true, data: guarded.row as Recipe };
@@ -342,7 +332,11 @@ export async function updateRecipe(
     }
 
     // Check if user owns this recipe
-    const existingRecipe = await db.select().from(recipes).where(eq(recipes.id, id)).limit(1);
+    const existingRecipe = await db
+      .select()
+      .from(recipes)
+      .where(and(eq(recipes.id, id), isNull(recipes.deleted_at)))
+      .limit(1);
 
     if (existingRecipe.length === 0) {
       return { success: false, error: 'Recipe not found' };
@@ -363,9 +357,9 @@ export async function updateRecipe(
     }
 
     // #33: copy only allowlisted columns; admin-only ones need users.is_admin.
-    const isAdmin = hasAdminRecipeFields(data) && (await checkAdminAccess()).isAdmin;
+    const { isAdmin } = await checkAdminAccess();
     // Ensure ingredients and instructions are JSON strings if they're arrays
-    const updateData: Partial<NewRecipe> = pickRecipeWriteFields(data, isAdmin);
+    let updateData: Partial<NewRecipe> = pickRecipeWriteFields(data, isAdmin);
     // #142: an unchanged source keeps the stored key (a copy's stays NULL), so a re-sent
     // source is never refused as a duplicate of the recipe it was copied from.
     if (updateData.source === recipe.source) delete updateData.canonical_source_url;
@@ -386,6 +380,9 @@ export async function updateRecipe(
       updateData.tags = typeof data.tags === 'string' ? data.tags : JSON.stringify(data.tags);
     }
 
+    // An owner's change to approved content waits for review; an admin's keeps the status.
+    updateData = withoutUnchangedContent(updateData, recipe);
+    const status = isAdmin ? {} : statusAfterOwnerEdit(updateData);
     updateData.updated_at = new Date(); // #33: server-set; was `updatedAt`, not a column
 
     // #142: a new source URL another live recipe holds is refused, the recipe unchanged;
@@ -394,28 +391,16 @@ export async function updateRecipe(
     const updated = await withCanonicalConflict(candidate, (key) =>
       db
         .update(recipes)
-        .set({ ...updateData, ...key })
-        .where(and(eq(recipes.id, id), eq(recipes.user_id, userId)))
+        .set({ ...updateData, ...key, ...status })
+        .where(and(eq(recipes.id, id), eq(recipes.user_id, userId), isNull(recipes.deleted_at)))
         .returning()
     );
     if (!updated.ok)
       return { success: false as const, ...duplicateRefusal(updated.duplicate, userId) };
     const result = updated.value;
+    if (result.length === 0) return { success: false, error: 'Recipe not found' };
 
-    // Invalidate caches for this specific recipe and all searches
-    invalidateRecipeById(id);
-    invalidateRecipeCaches();
-
-    // Revalidate all pages that display this recipe
-    revalidatePath('/recipes');
-    revalidatePath(`/recipes/${id}`);
-    // If recipe has slug, revalidate slug-based URL too
-    if (result[0]?.slug) {
-      revalidatePath(`/recipes/${result[0].slug}`);
-    }
-    revalidatePath('/shared'); // Public recipes page
-    revalidatePath('/'); // Homepage
-    revalidatePath('/recipes/top-50'); // Top 50 page
+    refreshRecipeSurfaces([recipe, ...result]);
 
     return { success: true, data: result[0] };
   } catch (error) {
@@ -434,7 +419,11 @@ export async function deleteRecipe(id: string) {
     }
 
     // Check if user owns this recipe
-    const existingRecipe = await db.select().from(recipes).where(eq(recipes.id, id)).limit(1);
+    const existingRecipe = await db
+      .select()
+      .from(recipes)
+      .where(and(eq(recipes.id, id), isNull(recipes.deleted_at)))
+      .limit(1);
 
     if (existingRecipe.length === 0) {
       return { success: false, error: 'Recipe not found' };
@@ -457,20 +446,7 @@ export async function deleteRecipe(id: string) {
     // #174: delete and chef recount in one transaction (#165: the delete cascades the links away)
     const result = await deleteRecipesWithChefRecount([id]);
 
-    // Invalidate caches for this specific recipe and all searches
-    invalidateRecipeById(id);
-    invalidateRecipeCaches();
-
-    // Revalidate all pages that displayed this recipe
-    revalidatePath('/recipes');
-    revalidatePath(`/recipes/${id}`);
-    // If recipe had slug, revalidate slug-based URL too
-    if (recipe.slug) {
-      revalidatePath(`/recipes/${recipe.slug}`);
-    }
-    revalidatePath('/shared'); // Public recipes page
-    revalidatePath('/'); // Homepage
-    revalidatePath('/recipes/top-50'); // Top 50 page
+    refreshRecipeSurfaces([recipe]);
     return { success: true, data: result[0] };
   } catch (error) {
     console.error('Failed to delete recipe:', error);
@@ -508,7 +484,11 @@ export async function toggleRecipeVisibility(id: string) {
     }
 
     // Get the current recipe
-    const recipe = await db.select().from(recipes).where(eq(recipes.id, id)).limit(1);
+    const recipe = await db
+      .select()
+      .from(recipes)
+      .where(and(eq(recipes.id, id), isNull(recipes.deleted_at)))
+      .limit(1);
 
     if (recipe.length === 0) {
       return { success: false, error: 'Recipe not found' };
@@ -537,11 +517,7 @@ export async function toggleRecipeVisibility(id: string) {
       .returning();
 
     // Invalidate caches (visibility change affects search results)
-    invalidateRecipeById(id);
-    invalidateRecipeCaches();
-
-    revalidatePath('/recipes');
-    revalidatePath(`/recipes/${id}`);
+    refreshRecipeSurfaces(result);
     revalidatePath('/discover');
 
     return { success: true, data: result[0] };
@@ -713,11 +689,7 @@ export async function markAsSystemRecipe(recipeId: string, isSystem: boolean = t
     }
 
     // Invalidate caches (system recipe flag affects search results)
-    invalidateRecipeById(recipeId);
-    invalidateRecipeCaches();
-
-    revalidatePath('/shared');
-    revalidatePath(`/recipes/${recipeId}`);
+    refreshRecipeSurfaces(result);
 
     return { success: true, data: result[0] };
   } catch (error) {
@@ -902,6 +874,7 @@ export async function getTopRatedRecipes({
     return filtered.slice(0, limit).map(toPublicRecipe);
   } catch (error) {
     console.error('Failed to fetch top recipes:', error);
+    keepLastGoodPage(error);
     return [];
   }
 }
@@ -946,6 +919,7 @@ export async function getResourcefulRecipes({
     return resourcefulRecipes.map(toPublicRecipe);
   } catch (error) {
     console.error('Failed to fetch resourceful recipes:', error);
+    keepLastGoodPage(error);
     return [];
   }
 }
@@ -974,7 +948,6 @@ export async function getRecipesOfTheDay() {
       .where(
         and(
           publicRecipe,
-          isNull(recipes.deleted_at),
           sql`(${recipes.image_url} IS NOT NULL OR ${recipes.images} IS NOT NULL)`,
           or(...mainCourseConditions)
         )
@@ -1106,7 +1079,6 @@ export async function getRecipesOfTheDay() {
             .where(
               and(
                 publicRecipe,
-                isNull(recipes.deleted_at),
                 sql`(${recipes.image_url} IS NOT NULL OR ${recipes.images} IS NOT NULL)`,
                 or(...tagConditions)
               )
@@ -1138,7 +1110,7 @@ export async function getRecipesPaginated({
 }: PaginationParams): Promise<{
   success: boolean;
   data?: PaginatedRecipeResponse;
-  /** True when every row is one any visitor may see, so a shared cache may store the page. */
+  /** True for a signed-out viewer's page of public rows: only that may go in a shared cache. */
   publicOnly?: boolean;
   error?: string;
 }> {
@@ -1173,22 +1145,13 @@ export async function getRecipesPaginated({
 
       // If requesting public recipes and user is authenticated, include their recipes too
       if (filters.isPublic && userId) {
-        const accessCondition = or(publicRecipe, eq(recipes.user_id, userId));
-        if (accessCondition) {
-          // Replace last condition with combined access condition
-          conditions.pop();
-          conditions.push(accessCondition);
-        }
-      }
-    } else if (userId) {
-      // Default: authenticated user sees their recipes + public recipes
-      const accessCondition = or(eq(recipes.user_id, userId), publicRecipe);
-      if (accessCondition) {
-        conditions.push(accessCondition);
+        // Replace last condition with combined access condition
+        conditions.pop();
+        conditions.push(publicOrOwnRecipe(userId));
       }
     } else {
-      // Not authenticated: only public recipes
-      conditions.push(publicRecipe);
+      // Default: public recipes, plus the signed-in user's own
+      conditions.push(publicOrOwnRecipe(userId));
     }
 
     // Apply additional filters
@@ -1296,7 +1259,8 @@ export async function getRecipesPaginated({
 
     return {
       success: true,
-      publicOnly: filteredResults.every(isPublicRecipe),
+      // The totals follow the viewer too, so a signed-in answer is never shared.
+      publicOnly: userId === null && filteredResults.every(isPublicRecipe),
       data: {
         recipes: filteredResults.map(toPublicRecipe),
         pagination: {
@@ -1314,17 +1278,18 @@ export async function getRecipesPaginated({
   }
 }
 
-// Get total count of all recipes (system + public)
+// Get the number of public recipes
 export async function getTotalRecipeCount() {
   try {
     const countResult = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(recipes)
-      .where(isNull(recipes.deleted_at));
+      .where(publicRecipe);
 
     return countResult[0]?.count || 0;
   } catch (error) {
     console.error('Failed to get recipe count:', error);
+    keepLastGoodPage(error);
     return 0;
   }
 }

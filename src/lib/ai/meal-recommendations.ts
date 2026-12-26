@@ -14,6 +14,7 @@ import { desc, sql } from 'drizzle-orm';
 import { isPaidCallBlocked } from '@/lib/costs';
 import { db } from '@/lib/db';
 import { type Recipe, recipes } from '@/lib/db/schema';
+import { publicRecipe } from '@/lib/recipe-public';
 import { getOpenRouterClient } from './openrouter-server';
 
 interface RecommendationResult {
@@ -150,7 +151,7 @@ async function searchRecipesByCategory(
         OR ${recipes.description}::text ILIKE ANY(ARRAY[${terms.map((t) => `%${t}%`).join(',')}])
       )
       AND ${recipes.id} != ${excludeRecipeId}
-      AND (${recipes.is_public} = true OR ${recipes.is_system_recipe} = true) AND ${recipes.moderation_status} IS DISTINCT FROM 'rejected' AND ${recipes.deleted_at} IS NULL`
+      AND ${publicRecipe}`
     )
     .orderBy(desc(recipes.system_rating), desc(recipes.created_at))
     .limit(10);

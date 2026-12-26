@@ -1,6 +1,9 @@
 import { sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { recipes } from '@/lib/db/schema';
+import { publicRecipeOf } from '@/lib/recipe-public';
 
 /**
  * #135: old-URL lookup for recipes merged away by the duplicate-recipe merge.
@@ -68,9 +71,7 @@ export async function findRecipeRedirect(slugOrId: string): Promise<RecipeRedire
       FROM recipe_redirects r
       JOIN recipes t ON t.id = r.to_recipe_id
       WHERE (r.from_recipe_id = ${slugOrId} OR r.from_slug = ${slugOrId})
-        AND t.deleted_at IS NULL
-        AND t.is_public = true
-        AND t.moderation_status IS DISTINCT FROM 'rejected'
+        AND ${publicRecipeOf(alias(recipes, 't'))}
         AND NOT EXISTS (
           SELECT 1 FROM recipes f
           WHERE (f.id = ${slugOrId} OR f.slug = ${slugOrId}) AND f.deleted_at IS NULL
