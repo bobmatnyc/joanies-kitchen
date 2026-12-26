@@ -7,6 +7,9 @@ import {
 } from '@/lib/account-deletion/guarded-insert';
 import { requireAuth } from '@/lib/auth-guard';
 import { recipes } from '@/lib/db/schema';
+import { memberLimitRefusal } from '@/lib/rate-limit/member-limits';
+import { isRateLimitRefusal } from '@/lib/rate-limit/refusal';
+import { recipeTextProblem } from '@/lib/rate-limit/text-limits';
 import { toErrorMessage } from '@/lib/utils/error-handling';
 import { parseMarkdownRecipe } from '@/lib/utils/markdown-parser';
 import { toRecipeInt } from '@/lib/utils/recipe-int';
@@ -33,32 +36,34 @@ export async function importRecipeFromMarkdown(markdownContent: string) {
       throw new Error('Recipe must have at least one instruction');
     }
 
+    const values = {
+      user_id: userId,
+      chef_id: null,
+      name: parsedRecipe.title,
+      description: parsedRecipe.description,
+      // #12: markdown frontmatter is untyped at runtime ("4 to 6" passes the type).
+      prep_time: toRecipeInt(parsedRecipe.prepTime),
+      cook_time: toRecipeInt(parsedRecipe.cookTime),
+      servings: toRecipeInt(parsedRecipe.servings),
+      difficulty: parsedRecipe.difficulty as 'easy' | 'medium' | 'hard' | undefined,
+      cuisine: parsedRecipe.cuisine,
+      image_url: parsedRecipe.imageUrl,
+      ingredients: JSON.stringify(parsedRecipe.ingredients),
+      instructions: JSON.stringify(parsedRecipe.instructions),
+      tags: parsedRecipe.tags ? JSON.stringify(parsedRecipe.tags) : null,
+      nutrition_info: parsedRecipe.nutritionInfo
+        ? JSON.stringify(parsedRecipe.nutritionInfo)
+        : null,
+      is_ai_generated: false,
+    };
+    const tooLong = recipeTextProblem(values); // jk-T0f
+    if (tooLong) return tooLong;
+    const limited = await memberLimitRefusal('new-recipe', userId); // jk-T0f
+    if (limited) return limited;
+
     // Create the recipe
     // #220: refused in the insert statement itself for an account pending deletion.
-    const guarded = await insertUnlessPendingDeletion(
-      recipes,
-      {
-        user_id: userId,
-        chef_id: null,
-        name: parsedRecipe.title,
-        description: parsedRecipe.description,
-        // #12: markdown frontmatter is untyped at runtime ("4 to 6" passes the type).
-        prep_time: toRecipeInt(parsedRecipe.prepTime),
-        cook_time: toRecipeInt(parsedRecipe.cookTime),
-        servings: toRecipeInt(parsedRecipe.servings),
-        difficulty: parsedRecipe.difficulty as 'easy' | 'medium' | 'hard' | undefined,
-        cuisine: parsedRecipe.cuisine,
-        image_url: parsedRecipe.imageUrl,
-        ingredients: JSON.stringify(parsedRecipe.ingredients),
-        instructions: JSON.stringify(parsedRecipe.instructions),
-        tags: parsedRecipe.tags ? JSON.stringify(parsedRecipe.tags) : null,
-        nutrition_info: parsedRecipe.nutritionInfo
-          ? JSON.stringify(parsedRecipe.nutritionInfo)
-          : null,
-        is_ai_generated: false,
-      },
-      userId
-    );
+    const guarded = await insertUnlessPendingDeletion(recipes, values, userId);
     if (!guarded.allowed) {
       return pendingDeletionRefusal('import recipes');
     }
@@ -94,6 +99,19 @@ export async function importRecipesFromMarkdown(
       if (isPendingDeletionRefusal(result)) {
         return {
           ...pendingDeletionRefusal('import recipes'),
+          imported: results,
+          failed: errors,
+          summary: {
+            total: markdownFiles.length,
+            successful: results.length,
+            failed: errors.length,
+          },
+        };
+      }
+      // jk-T0f: as above; the limit refuses every later file too.
+      if (isRateLimitRefusal(result)) {
+        return {
+          ...result,
           imported: results,
           failed: errors,
           summary: {

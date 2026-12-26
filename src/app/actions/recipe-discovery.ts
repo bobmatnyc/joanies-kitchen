@@ -25,6 +25,7 @@ import { isPaidCallBlocked } from '@/lib/costs';
 import { db } from '@/lib/db';
 import { saveRecipeEmbedding } from '@/lib/db/embeddings';
 import { type Recipe, recipes } from '@/lib/db/schema';
+import { assertMemberLimit, MemberLimitError } from '@/lib/rate-limit/member-limits';
 import { paidCallRefusal, rateLimitRefusal } from '@/lib/rate-limit/refusal';
 import {
   discoverRecipeUrls,
@@ -129,6 +130,8 @@ async function saveDiscoveredRecipe(
     // Continue without embedding - will retry later
     embeddingResult = null;
   }
+
+  await assertMemberLimit('new-recipe', userId); // jk-T0f
 
   // Step 5: Save recipe with provenance
   // #220: refused in the insert statement itself for an account pending deletion; the
@@ -363,6 +366,7 @@ export async function discoverRecipes(
         }
         if (isPaidCallBlocked(error)) throw error; // #57: stop the loop; the outer catch maps it
         if (error instanceof AccountPendingDeletionError) throw error; // #220: as above
+        if (error instanceof MemberLimitError) throw error; // jk-T0f: as above
         failed++;
         errors.push({
           url: result.url,
@@ -385,6 +389,14 @@ export async function discoverRecipes(
       // #220: the loop stops at the first refused save; earlier saves are returned.
       return {
         ...pendingDeletionRefusal(SAVE_ACTION),
+        recipes: discoveredRecipes,
+        stats: { searched, validated, saved, failed, skipped },
+      };
+    }
+    if (error instanceof MemberLimitError) {
+      // jk-T0f: as for #220, earlier saves are returned.
+      return {
+        ...error.refusal,
         recipes: discoveredRecipes,
         stats: { searched, validated, saved, failed, skipped },
       };
@@ -475,6 +487,7 @@ export async function discoverRecipeFromUrl(url: string): Promise<{
     }
     console.error('Single URL discovery error:', error);
     if (error instanceof AccountPendingDeletionError) return pendingDeletionRefusal(SAVE_ACTION); // #220
+    if (error instanceof MemberLimitError) return error.refusal; // jk-T0f
     const blocked = paidCallRefusal(error); // #57: typed cost-ceiling code
     if (blocked) return blocked;
     return {

@@ -42,6 +42,12 @@ export function refusalFor(verdict: RateLimitResult, feature: string): RateLimit
   };
 }
 
+/** True when a server action's result is a limiter refusal, so a route can answer 429 or 503. */
+export function isRateLimitRefusal(result: object): result is RateLimitRefusal {
+  const code = 'errorCode' in result ? result.errorCode : undefined;
+  return code === 'RATE_LIMITED' || code === 'LIMITER_UNAVAILABLE';
+}
+
 /** Counts one call against the caller's bucket; a refusal means no paid call may run. */
 export async function rateLimitRefusal(
   bucket: RateLimitBucket,

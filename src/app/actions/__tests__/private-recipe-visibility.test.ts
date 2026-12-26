@@ -33,6 +33,7 @@ const state = vi.hoisted(() => ({
   embeddingStored: true,
 }));
 
+vi.mock('@/lib/rate-limit/member-limits', () => import('@/lib/rate-limit/__tests__/allow-all'));
 // #57: these tests cover other behaviour; the daily-cap guard has its own PGlite tests.
 vi.mock('@/lib/costs/daily-cap', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/costs/daily-cap')>()),

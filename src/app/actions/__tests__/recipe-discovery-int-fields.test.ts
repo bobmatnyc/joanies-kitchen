@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   insertValues: vi.fn(),
 }));
 
+vi.mock('@/lib/rate-limit/member-limits', () => import('@/lib/rate-limit/__tests__/allow-all'));
 vi.mock('@/lib/session-user', () => ({
   getSessionUserId: async () => 'user_1',
   getSessionUser: async () => ({ id: 'user_1' }),

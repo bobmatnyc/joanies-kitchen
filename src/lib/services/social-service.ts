@@ -8,6 +8,9 @@ import { recipeComments, recipeForks, recipes } from '@/lib/db/schema';
 import { userProfiles } from '@/lib/db/user-discovery-schema';
 import type { ProfileIdentity } from '@/lib/ensure-user-profile';
 import * as favoritesCore from '@/lib/favorites';
+import { TEXT_LIMITS } from '@/lib/rate-limit/limits';
+import { assertMemberLimit } from '@/lib/rate-limit/member-limits';
+import { textProblem } from '@/lib/rate-limit/text-limits';
 import { type PublicRecipe, toPublicRecipe } from '@/lib/recipe-public-shape';
 import { ANONYMOUS_VIEWER, type RecipeViewer } from '@/lib/recipe-visibility';
 
@@ -235,6 +238,10 @@ export class SocialService {
       throw new Error('Comment cannot be empty');
     }
 
+    const tooLong = textProblem('comment', content.trim(), TEXT_LIMITS.comment); // jk-T0f
+    if (tooLong) throw new Error(tooLong.error);
+    await assertMemberLimit('comment', userId); // jk-T0f
+
     // #208: refused in the insert statement itself for an account pending deletion.
     const { allowed, row: comment } = await insertUnlessPendingDeletion(
       recipeComments,
@@ -262,6 +269,15 @@ export class SocialService {
     if (!content || content.trim().length === 0) {
       throw new Error('Comment cannot be empty');
     }
+
+    const stored = await this.getCommentById(commentId);
+    const tooLong = textProblem(
+      'comment',
+      content.trim(),
+      TEXT_LIMITS.comment,
+      stored?.content
+    ); // jk-T0f
+    if (tooLong) throw new Error(tooLong.error);
 
     const [updatedComment] = await db
       .update(recipeComments)
@@ -333,6 +349,8 @@ export class SocialService {
     if (!originalRecipe) {
       throw new Error('Recipe not found');
     }
+
+    await assertMemberLimit('new-recipe', userId); // jk-T0f
 
     // #208: copy and link in one guarded statement.
     const newRecipe = await forkRecipeUnlessPendingDeletion(userId, originalRecipe);

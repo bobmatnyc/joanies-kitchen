@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   existing: [] as Record<string, unknown>[],
 }));
 
+vi.mock('@/lib/rate-limit/member-limits', () => import('@/lib/rate-limit/__tests__/allow-all'));
 vi.mock('@/lib/session-user', () => ({ getSessionUserId: mocks.sessionUserId }));
 // #22: admin is read from users.is_admin; the fixture flag stands in for the row.
 vi.mock('@/lib/auth-users', () => ({ getUserAdminFlag: async () => mocks.isAdmin }));

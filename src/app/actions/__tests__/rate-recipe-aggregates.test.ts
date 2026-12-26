@@ -26,6 +26,7 @@ const state = vi.hoisted(() => ({
   isAdmin: false,
 }));
 
+vi.mock('@/lib/rate-limit/member-limits', () => import('@/lib/rate-limit/__tests__/allow-all'));
 vi.mock('@/lib/session-user', () => ({
   getSessionUserId: async () => state.userId,
   getSessionUser: async () => (state.userId ? { id: state.userId } : null),

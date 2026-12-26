@@ -8,7 +8,9 @@ import {
 import { MODELS } from '@/lib/ai/openrouter';
 import { parseRecipeFromImage, parseRecipeWithAI } from '@/lib/ai/recipe-parser';
 import { recipes } from '@/lib/db/schema';
+import { memberLimitRefusal } from '@/lib/rate-limit/member-limits';
 import { paidCallRefusal, rateLimitRefusal } from '@/lib/rate-limit/refusal';
+import { recipeTextProblem } from '@/lib/rate-limit/text-limits';
 import { withCanonicalConflict } from '@/lib/recipes/canonical-url-conflict';
 import { canonicalizeSourceUrl, duplicateRefusal } from '@/lib/recipes/dedup';
 import { getSessionUserId } from '@/lib/session-user';
@@ -34,6 +36,12 @@ export async function uploadRecipeWithAI(params: {
   // Per-user limit before the paid scrape/LLM call; fails closed when the limiter is down.
   const refusal = await rateLimitRefusal('recipe-parse', userId, 'recipe upload');
   if (refusal) return refusal;
+  // jk-T0f: the parse bounds the other fields; the image list is stored as sent.
+  const tooLong = recipeTextProblem({ images: params.images, image_url: params.images?.[0] });
+  if (tooLong) return tooLong;
+  // jk-T0f: counted before the paid parse, so a refused save costs nothing.
+  const limited = await memberLimitRefusal('new-recipe', userId);
+  if (limited) return limited;
 
   try {
     let parsed;
@@ -114,6 +122,9 @@ export async function uploadRecipeFromUrl(url: string) {
   // Per-user limit before the paid scrape/LLM call; fails closed when the limiter is down.
   const refusal = await rateLimitRefusal('recipe-url-import', userId, 'recipe import');
   if (refusal) return refusal;
+  // jk-T0f: counted before the paid parse, so a refused save costs nothing.
+  const limited = await memberLimitRefusal('new-recipe', userId);
+  if (limited) return limited;
 
   try {
     // Import firecrawl here to avoid circular dependencies

@@ -12,6 +12,9 @@ import { unhideCommentResolvingReports } from '@/lib/comment-moderation';
 import { db } from '@/lib/db';
 import { recipeComments, recipeForks, recipes } from '@/lib/db/schema';
 import { userProfiles } from '@/lib/db/user-discovery-schema';
+import { TEXT_LIMITS } from '@/lib/rate-limit/limits';
+import { memberLimitRefusal } from '@/lib/rate-limit/member-limits';
+import { textProblem } from '@/lib/rate-limit/text-limits';
 import { type PublicRecipe, toPublicRecipe } from '@/lib/recipe-public-shape';
 import { canViewRecipe, getRecipeViewer, isRecipeViewable } from '@/lib/recipe-visibility';
 import { forkRecipeUnlessPendingDeletion } from '@/lib/services/social-service';
@@ -62,6 +65,9 @@ export async function forkRecipe(
     if (originalRecipe.length === 0 || !canViewRecipe(originalRecipe[0], viewer)) {
       return { success: false, error: 'Recipe not found' };
     }
+
+    const limited = await memberLimitRefusal('new-recipe', userId); // jk-T0f
+    if (limited) return limited;
 
     // #208: the copy and its fork link are one guarded statement; nothing for a pending account.
     const newRecipe = await forkRecipeUnlessPendingDeletion(userId, originalRecipe[0]);
@@ -185,9 +191,15 @@ export async function addRecipeComment(
       return { success: false, error: 'Comment cannot be empty' };
     }
 
+    const tooLong = textProblem('comment', content.trim(), TEXT_LIMITS.comment); // jk-T0f
+    if (tooLong) return tooLong;
+
     if (!(await isRecipeViewable(recipeId))) {
       return { success: false, error: 'Recipe not found' };
     }
+
+    const limited = await memberLimitRefusal('comment', userId); // jk-T0f
+    if (limited) return limited;
 
     // #208: refused in the insert statement itself for an account pending deletion.
     const { row: comment } = await insertUnlessPendingDeletion(
@@ -320,6 +332,14 @@ export async function updateRecipeComment(
     if (comment[0].user_id !== userId) {
       return { success: false, error: 'Unauthorized' };
     }
+
+    const tooLong = textProblem(
+      'comment',
+      content.trim(),
+      TEXT_LIMITS.comment,
+      comment[0].content
+    ); // jk-T0f
+    if (tooLong) return tooLong;
 
     const [updatedComment] = await db
       .update(recipeComments)

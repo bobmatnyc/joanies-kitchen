@@ -106,3 +106,25 @@ export async function reserveMemberUsage(
     };
   }
 }
+
+/** Counts one write; the refusal to return, or null when the write may run. */
+export async function memberLimitRefusal(
+  action: MemberAction,
+  userId: string
+): Promise<RateLimitRefusal | null> {
+  return (await reserveMemberUsage(action, userId)).refusal;
+}
+
+/** A member-limit refusal, for code that reports a refused write by throwing. */
+export class MemberLimitError extends Error {
+  constructor(readonly refusal: RateLimitRefusal) {
+    super(refusal.error);
+    this.name = 'MemberLimitError';
+  }
+}
+
+/** Counts one write; throws `MemberLimitError` when it is refused. */
+export async function assertMemberLimit(action: MemberAction, userId: string): Promise<void> {
+  const refusal = await memberLimitRefusal(action, userId);
+  if (refusal) throw new MemberLimitError(refusal);
+}

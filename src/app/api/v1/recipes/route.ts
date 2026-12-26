@@ -23,6 +23,8 @@ import {
 } from '@/lib/api';
 import { requireScopes, SCOPES } from '@/lib/api-auth';
 import type { NewRecipe } from '@/lib/db/schema';
+import { isRateLimitRefusal, refusalResponse } from '@/lib/rate-limit/refusal';
+import { isTextRefusal } from '@/lib/rate-limit/text-limits';
 import { createRecipeSchema, listRecipesQuerySchema } from '@/lib/validations/recipe-api';
 
 /**
@@ -151,6 +153,7 @@ export const GET = requireScopes([SCOPES.READ_RECIPES], async (request: NextRequ
  * - 403: Insufficient permissions (missing write:recipes scope), or the account
  *   has a pending deletion (#220)
  * - 400: Invalid request body
+ * - 429: New-recipe limit reached (Retry-After); 503 when it cannot be checked
  * - 500: Internal server error
  */
 export const POST = requireScopes([SCOPES.WRITE_RECIPES], async (request: NextRequest, _auth) => {
@@ -179,6 +182,8 @@ export const POST = requireScopes([SCOPES.WRITE_RECIPES], async (request: NextRe
     const result = await createRecipe(recipeInput);
 
     if (!result.success) {
+      if (isRateLimitRefusal(result)) return refusalResponse(result); // jk-T0f: 429 or 503
+      if (isTextRefusal(result)) return apiError(result.error, 400); // jk-T0f
       // #220: the account has a pending deletion; nothing was written.
       return apiError(
         result.error || 'Failed to create recipe',

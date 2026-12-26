@@ -9,6 +9,8 @@ import {
 } from '@/lib/account-deletion/guarded-insert';
 import { db } from '@/lib/db';
 import { type NewRecipe, type Recipe, recipes } from '@/lib/db/schema';
+import { memberLimitRefusal } from '@/lib/rate-limit/member-limits';
+import { recipeTextProblem } from '@/lib/rate-limit/text-limits';
 import { type PublicRecipe, toPublicRecipe } from '@/lib/recipe-public-shape';
 import { canViewRecipe, getRecipeViewer, recipeVisibilityCondition } from '@/lib/recipe-visibility';
 import { canonicalizeSourceUrl } from '@/lib/recipes/dedup';
@@ -129,6 +131,11 @@ export async function cloneRecipe(originalRecipeId: string, modifications?: Clon
       created_at: new Date(),
       updated_at: new Date(),
     };
+
+    const tooLong = recipeTextProblem(clonedRecipeData, originalRecipe); // jk-T0f
+    if (tooLong) return tooLong;
+    const limited = await memberLimitRefusal('new-recipe', userId); // jk-T0f
+    if (limited) return limited;
 
     // 3. Insert cloned recipe
     // #220: refused in the insert statement itself for an account pending deletion;

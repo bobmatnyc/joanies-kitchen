@@ -28,6 +28,7 @@ const state = vi.hoisted(() => ({
 const LEGACY = 'user_legacy_no_users_row';
 const addFavorite = vi.hoisted(() => vi.fn(async () => ({ success: true })));
 
+vi.mock('@/lib/rate-limit/member-limits', () => import('@/lib/rate-limit/__tests__/allow-all'));
 vi.mock('@/lib/session-user', () => ({
   getSessionUserId: async () => state.userId,
   getSessionUser: async () => (state.userId ? { id: state.userId } : null),

@@ -17,6 +17,9 @@ import { authorNotPendingDeletion } from '@/lib/account-deletion';
 import { db } from '@/lib/db';
 import { recipeRatings, recipes } from '@/lib/db/schema';
 import { userProfiles } from '@/lib/db/user-discovery-schema';
+import { TEXT_LIMITS } from '@/lib/rate-limit/limits';
+import { memberLimitRefusal } from '@/lib/rate-limit/member-limits';
+import { textProblem } from '@/lib/rate-limit/text-limits';
 import { lockRecipeForRating, ratingAggregateColumns } from '@/lib/recipe-rating-aggregates';
 import { findViewableRecipe, getRecipeViewer } from '@/lib/recipe-visibility';
 import { getSessionUserId } from '@/lib/session-user';
@@ -161,6 +164,14 @@ export async function rateRecipe(
         error: 'Recipe not found',
       };
     }
+
+    if (review && review.length > TEXT_LIMITS.review) {
+      const stored = await getUserRating(recipeId); // jk-T0f: a longer stored review can be kept
+      const tooLong = textProblem('review', review, TEXT_LIMITS.review, stored?.review);
+      if (tooLong) return tooLong;
+    }
+    const limited = await memberLimitRefusal('review', userId); // jk-T0f
+    if (limited) return limited;
 
     // #137: upsert and aggregate recompute in one atomic batch.
     const now = new Date();

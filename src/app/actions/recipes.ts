@@ -11,6 +11,8 @@ import { deleteRecipesWithChefRecount } from '@/lib/chef-recipe-count';
 import { db } from '@/lib/db';
 import { type NewRecipe, type Recipe, recipes } from '@/lib/db/schema';
 import { keepLastGoodPage } from '@/lib/keep-last-good-page';
+import { memberLimitRefusal } from '@/lib/rate-limit/member-limits';
+import { recipeTextProblem } from '@/lib/rate-limit/text-limits';
 import { statusAfterOwnerEdit, withoutUnchangedContent } from '@/lib/recipe-content-review';
 import {
   isPublicRecipe,
@@ -295,6 +297,11 @@ export async function createRecipe(
       servings: toRecipeInt(data.servings),
     };
 
+    const tooLong = recipeTextProblem(recipeData); // jk-T0f
+    if (tooLong) return tooLong;
+    const limited = await memberLimitRefusal('new-recipe', userId); // jk-T0f
+    if (limited) return limited;
+
     // #220: refused in the insert statement itself for an account pending deletion.
     // #142: a source URL another live recipe holds is refused as a #135 duplicate;
     // under another name (a roundup page) the recipe is stored with a NULL key.
@@ -379,6 +386,9 @@ export async function updateRecipe(
     if (data.tags) {
       updateData.tags = typeof data.tags === 'string' ? data.tags : JSON.stringify(data.tags);
     }
+
+    const tooLong = recipeTextProblem(updateData, recipe); // jk-T0f
+    if (tooLong) return tooLong;
 
     // An owner's change to approved content waits for review; an admin's keeps the status.
     updateData = withoutUnchangedContent(updateData, recipe);
@@ -627,6 +637,9 @@ export async function copyRecipeToCollection(recipeId: string) {
     const name = `${originalRecipe.name} (Copy)`;
     // #234: generated the same way createRecipe does.
     const slug = await generateUniqueSlug(name);
+
+    const limited = await memberLimitRefusal('new-recipe', userId); // jk-T0f
+    if (limited) return limited;
 
     // Create a copy for the user
     // #220: refused in the insert statement itself for an account pending deletion.

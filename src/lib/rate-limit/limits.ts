@@ -86,6 +86,57 @@ export const MEMBER_LIMITS = {
       { unit: 'count', limit: 60, windowSec: HOUR_SEC },
     ],
   },
+  /** Every way to create a recipe shares this count: form, URL, AI, markdown, fork, copy, API. */
+  'new-recipe': {
+    label: 'new recipes',
+    rules: [
+      // A whole recipe box moves over in a day or two.
+      { unit: 'count', limit: 300, windowSec: DAY_SEC },
+      // A markdown import of a hundred files in one go.
+      { unit: 'count', limit: 100, windowSec: HOUR_SEC },
+    ],
+  },
+  comment: {
+    label: 'comments',
+    rules: [
+      // A comment on a hundred different dishes in a day.
+      { unit: 'count', limit: 100, windowSec: DAY_SEC },
+      // A comment every two minutes for a whole hour.
+      { unit: 'count', limit: 30, windowSec: HOUR_SEC },
+    ],
+  },
+  /** Ratings and reviews are one write (`rateRecipe`), so a changed rating counts too. */
+  review: {
+    label: 'ratings and reviews',
+    rules: [
+      // Rates a large favourites list in a day.
+      { unit: 'count', limit: 200, windowSec: DAY_SEC },
+      // A rating a minute for a whole hour.
+      { unit: 'count', limit: 60, windowSec: HOUR_SEC },
+    ],
+  },
 } as const satisfies Record<string, MemberLimit>;
 
 export type MemberAction = keyof typeof MEMBER_LIMITS;
+
+/**
+ * Longest text a member may save, in characters. Measured on 4,203 stored recipes:
+ * ingredients at most 2,216 (99th percentile 944), instructions 7,735 (2,894), name 95 (73).
+ */
+export const TEXT_LIMITS = {
+  // Several paragraphs; far above a tip or a question.
+  comment: 5_000,
+  // The review form allows 500.
+  review: 2_000,
+  recipe: {
+    // Five times the longest stored name.
+    name: 500,
+    // Nine times the longest stored list.
+    ingredients: 20_000,
+    // Six times the longest stored method.
+    instructions: 50_000,
+  },
+} as const;
+
+/** Every other recipe text; the recipe form allows 1,000 for a description. */
+export const DEFAULT_RECIPE_TEXT_LIMIT = 10_000;
