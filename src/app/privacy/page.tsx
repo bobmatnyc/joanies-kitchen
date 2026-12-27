@@ -16,7 +16,7 @@ export const metadata: Metadata = {
   alternates: { canonical: '/privacy' },
 };
 
-const EFFECTIVE_DATE = 'December 26, 2026';
+const EFFECTIVE_DATE = 'December 27, 2026';
 
 export default function PrivacyPage() {
   return (
@@ -77,6 +77,7 @@ export default function PrivacyPage() {
           <li>favorites and recipe collections;</li>
           <li>meals, meal plans and shopping lists;</li>
           <li>ratings, likes, comments, recipe copies (forks) and reports you file on recipes;</li>
+          <li>ingredient substitutions you suggest;</li>
           <li>your fridge inventory, and the usage and food-waste records it keeps;</li>
           <li>which recipes you view and when.</li>
         </ul>
@@ -221,8 +222,8 @@ export default function PrivacyPage() {
             whatever you chose;
           </li>
           <li>
-            your private recipes, uploaded images, and your comments and ratings on other
-            people&apos;s recipes are always deleted.
+            your private recipes, uploaded images, the ingredient substitutions you suggested, and
+            your comments and ratings on other people&apos;s recipes are always deleted.
           </li>
         </ul>
         <p>

@@ -11,7 +11,7 @@ describe('PrivacyPage', () => {
     vi.stubEnv('NEXT_PUBLIC_SUPPORT_EMAIL', '');
     render(<PrivacyPage />);
     expect(screen.getByRole('heading', { level: 1, name: 'Privacy Policy' })).toBeInTheDocument();
-    expect(screen.getByText(/Effective date: December 26, 2026/)).toBeInTheDocument();
+    expect(screen.getByText(/Effective date: December 27, 2026/)).toBeInTheDocument();
     for (const name of [
       'Information from Google sign-in',
       'Content you create',
@@ -55,6 +55,19 @@ describe('PrivacyPage', () => {
     expect(
       screen.getByText("Joanie's Kitchen administrators can view recipes you mark as private.")
     ).toBeVisible();
+  });
+
+  // jk-T0s: the purge deletes `cook_substitutions`, approved rows included.
+  it.each([
+    [/^recipes you create or import/, 'ingredient substitutions you suggest;'],
+    [
+      /always deleted\.$/,
+      "your private recipes, uploaded images, the ingredient substitutions you suggested, and your comments and ratings on other people's recipes are always deleted.",
+    ],
+  ])('names substitution suggestions in the list with %s', (anchor, item) => {
+    render(<PrivacyPage />);
+    const list = screen.getByText(anchor, { selector: 'li' }).closest('ul');
+    expect([...(list?.children ?? [])].map((li) => li.textContent)).toContain(item);
   });
 
   // #104: the Retention section describes the daily purge job.

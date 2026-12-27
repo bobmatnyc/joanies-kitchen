@@ -275,7 +275,7 @@ export const selectRecipeViewSchema = createSelectSchema(recipeViews);
  *
  * Why: other people see one only after an admin approved it, so the row holds
  * the review state with the text.
- * What: `ingredient_key` is the ingredient reduced for matching (`ingredientKey`).
+ * What: `ingredient_key` is the ingredient reduced for the search (`storedIngredientKey`).
  * `review_note` is the reason for a rejection; the author reads it. The rows go
  * with the account.
  * Test: `src/app/actions/__tests__/cook-substitutions.test.ts`

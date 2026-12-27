@@ -190,6 +190,17 @@ describe('who sees a suggestion', () => {
     expect(await findCookSubstitutions([])).toEqual([]);
   });
 
+  it('is shown only for the same form of the ingredient', async () => {
+    const id = await suggest({ ...TEXT, ingredient: 'Fresh ginger' });
+    await approve(id);
+    // The stored key names no form, so rows saved before the form counted still work.
+    expect(await rows('SELECT ingredient_key FROM cook_substitutions')).toEqual([
+      { ingredient_key: 'ginger' },
+    ]);
+    expect(await findCookSubstitutions(['1 tsp ground ginger', '1 tbsp ginger'])).toEqual([]);
+    expect(await findCookSubstitutions(['1 tbsp fresh ginger, minced'])).toMatchObject([{ id }]);
+  });
+
   it('is never sent to the AI', async () => {
     await approve(await suggest({ ...TEXT, ingredient: 'Zorblat', substitute: 'Quuxfruit' }));
     state.askAi.mockResolvedValue({

@@ -32,6 +32,13 @@ describe('ingredientKey', () => {
     ['250g all-purpose flour', 'All purpose flour'],
     ['boneless, skinless chicken breasts', 'chicken breast'],
     ['3 large tomatoes', 'tomato'],
+    ['2 ONIONS, finely chopped', 'chopped onion'],
+    ['3 cloves garlic, crushed', 'minced garlic'],
+    ['2 tbsp fresh ginger, peeled and grated', 'Fresh ginger'],
+    ['1 tsp ginger, ground', 'ground ginger'],
+    ['3 green onions, sliced', 'Green onion'],
+    ['1 lb minced beef', 'ground beef'],
+    ['2 cans tomatoes', 'canned tomatoes'],
   ])('%s matches %s', (line, name) => {
     expect(ingredientKey(line)).toBe(ingredientKey(name));
   });
@@ -39,6 +46,22 @@ describe('ingredientKey', () => {
   it.each([
     ['1 cup peanut butter', 'butter'],
     ['oat milk', 'milk'],
+    ['green onions', 'onions'],
+    ['fresh ginger', 'ground ginger'],
+    ['fresh ginger', 'ginger'],
+    ['ground ginger', 'ginger'],
+    ['1 lb ground beef', 'beef'],
+    ['beef, minced', 'beef'],
+    ['dried basil', 'fresh basil'],
+    ['basil (dried)', 'basil'],
+    ['1 can tomatoes', 'tomatoes'],
+    ['crushed tomatoes', 'tomatoes'],
+    ['frozen spinach', 'fresh spinach'],
+    ['whole milk', 'milk'],
+    ['cooked rice', 'rice'],
+    ['raw cashews', 'cashews'],
+    ['shredded coconut', 'coconut'],
+    ['salted butter', 'unsalted butter'],
   ])('%s does not match %s', (line, name) => {
     expect(ingredientKey(line)).not.toBe(ingredientKey(name));
   });

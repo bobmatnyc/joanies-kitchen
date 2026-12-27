@@ -6,8 +6,8 @@ import { requireAdmin } from '@/lib/admin';
 import { authorActive, contentColumns, substitutionVersion } from '@/lib/cook-substitutions';
 import {
   type CookSubstitutionContent,
-  ingredientKey,
   readSubstitution,
+  storedIngredientKey,
 } from '@/lib/cook-substitutions/content';
 import { db } from '@/lib/db';
 import { cookSubstitutions } from '@/lib/db/user-discovery-schema';
@@ -74,7 +74,7 @@ export async function suggestSubstitution(input: unknown): Promise<CookSubstitut
   return save(input, async (userId, content) => {
     const { allowed } = await insertUnlessPendingDeletion(
       cookSubstitutions,
-      { ...content, ingredient_key: ingredientKey(content.ingredient), user_id: userId },
+      { ...content, ingredient_key: storedIngredientKey(content.ingredient), user_id: userId },
       userId
     );
     return allowed ? null : BLOCKED;
@@ -91,7 +91,7 @@ export async function editSubstitution(
       .update(cookSubstitutions)
       .set({
         ...content,
-        ingredient_key: ingredientKey(content.ingredient),
+        ingredient_key: storedIngredientKey(content.ingredient),
         status: 'pending',
         review_note: null,
         updated_at: new Date(),

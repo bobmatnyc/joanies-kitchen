@@ -3,7 +3,7 @@ import { authorNotPendingDeletion } from '@/lib/account-deletion';
 import { db } from '@/lib/db';
 import { cookSubstitutions } from '@/lib/db/user-discovery-schema';
 import { userNotSuspended } from '@/lib/suspension/check';
-import { type CookSubstitutionContent, ingredientKey } from './content';
+import { type CookSubstitutionContent, ingredientKey, storedIngredientKey } from './content';
 
 /**
  * Substitutions from cooks (jk-T0s): who may see one.
@@ -45,21 +45,20 @@ const MAX_SHOWN = 30;
 export async function findCookSubstitutions(
   ingredientLines: unknown[]
 ): Promise<PublicCookSubstitution[]> {
-  const keys = ingredientLines
-    .filter((line): line is string => typeof line === 'string')
-    .map(ingredientKey)
-    .filter(Boolean);
-  if (keys.length === 0) return [];
-  return db
+  const lines = ingredientLines.filter((line): line is string => typeof line === 'string');
+  const keys = new Set(lines.map(ingredientKey).filter(Boolean));
+  if (keys.size === 0) return [];
+  const candidates = await db
     .select({ id: cookSubstitutions.id, ...contentColumns })
     .from(cookSubstitutions)
     .where(
       and(
         eq(cookSubstitutions.status, 'approved'),
-        inArray(cookSubstitutions.ingredient_key, [...new Set(keys)]),
+        inArray(cookSubstitutions.ingredient_key, [...new Set(lines.map(storedIngredientKey))]),
         authorActive
       )
     )
-    .orderBy(desc(cookSubstitutions.reviewed_at))
-    .limit(MAX_SHOWN);
+    .orderBy(desc(cookSubstitutions.reviewed_at));
+  // The stored key also finds other forms of the food, so the limit comes last.
+  return candidates.filter((row) => keys.has(ingredientKey(row.ingredient))).slice(0, MAX_SHOWN);
 }

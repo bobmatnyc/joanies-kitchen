@@ -84,12 +84,12 @@ function singular(word: string): string {
 }
 
 /**
- * Why: a recipe says "2 cups butter, softened" and a cook writes "Butter".
- * What: the name without amount, unit, preparation and plural; the first part
- * between commas that names something. Two names match only when their keys are
- * equal: "butter" must not match "peanut butter", nor "milk" match "oat milk".
+ * The `ingredient_key` column: the name without amount, unit, descriptors and
+ * plural; the first part between commas that names something. It only narrows the
+ * database search: "fresh ginger" and "ground ginger" share it, and
+ * `ingredientKey` tells them apart when the rows are read.
  */
-export function ingredientKey(ingredient: string): string {
+export function storedIngredientKey(ingredient: string): string {
   const plain = ingredient.slice(0, 300).normalize('NFC').toLowerCase();
   const parts = plain
     .replace(/\([^)]*\)/g, ' ')
@@ -103,4 +103,42 @@ export function ingredientKey(ingredient: string): string {
     );
   // "Cloves" alone is a unit to the normalizer; it then keeps its own text.
   return parts.find(Boolean) ?? plain.replace(/\s+/g, ' ').trim();
+}
+
+/** Words the shared normalizer drops although they name another food. */
+const FORM_WORDS = new Set(
+  'fresh dried frozen canned raw cooked whole ground crushed green salted'.split(' ')
+);
+const MEAT = /\b(beef|pork|lamb|veal|chicken|turkey|meat)\b/;
+
+/** The form that `word` gives the food `name`, or null when the food stays the same. */
+function formOf(word: string, name: string): string | null {
+  if (/^cans?$/.test(word)) return 'canned';
+  if (word === 'minced' && MEAT.test(name)) return 'ground';
+  if (/^(shredded|grated)$/.test(word) && /\bcoconut\b/.test(name)) return 'shredded';
+  if (word === 'crushed' && /\bgarlic\b/.test(name)) return null;
+  return FORM_WORDS.has(word) ? word : null;
+}
+
+/**
+ * Why: a recipe says "2 cups butter, softened" and a cook writes "Butter"; but a
+ * substitute for fresh ginger is wrong for ground ginger.
+ * What: the stored key plus the form of the food, wherever the line names it. Two
+ * names match only when their keys are equal: "butter" must not match "peanut
+ * butter". A name without a form matches only a name without one: "ginger"
+ * matches neither "fresh ginger" nor "ground ginger". No suggestion is better
+ * than a wrong one. It is never stored, so a change here needs no data repair.
+ */
+export function ingredientKey(ingredient: string): string {
+  const name = storedIngredientKey(ingredient);
+  const named = name.split(' ');
+  const words =
+    ingredient
+      .slice(0, 300)
+      .toLowerCase()
+      .match(/\p{L}+/gu) ?? [];
+  const forms = words
+    .map((word) => formOf(word, name))
+    .filter((form): form is string => form !== null && !named.includes(form));
+  return [...new Set(forms)].sort().concat(name).join(' ');
 }
