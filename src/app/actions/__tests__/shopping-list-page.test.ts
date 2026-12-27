@@ -54,6 +54,7 @@ import {
 import { setShoppingListItemsChecked } from '@/app/actions/shopping-lists';
 import ShoppingListPage from '@/app/shopping-lists/[id]/page';
 import ShoppingListsPage from '@/app/shopping-lists/page';
+import { pendingDeletionRefusal } from '@/lib/account-deletion/guarded-insert';
 import { users } from '@/lib/db/auth-schema';
 import * as schema from '@/lib/db/schema';
 import { usageCounters } from '@/lib/db/usage-counters-schema';
@@ -268,6 +269,34 @@ describe('setShoppingListItemsChecked', () => {
     expect(await stored()).toEqual([false, false]);
   });
 
+  it('a database error is a refusal with a fixed message', async () => {
+    await client.exec('ALTER TABLE shopping_lists RENAME TO shopping_lists_gone;');
+    try {
+      expect(await tick()).toEqual({ success: false, error: 'Please try again.' });
+    } finally {
+      await client.exec('ALTER TABLE shopping_lists_gone RENAME TO shopping_lists;');
+    }
+    expect(await stored()).toEqual([false, false]);
+  });
+
+  it('gives up as busy when another write lands before each of five attempts', async () => {
+    let writes = 0;
+    const race = async () => {
+      writes++;
+      state.beforeUpdate = race;
+      await rows('UPDATE shopping_lists SET items = $1', [
+        JSON.stringify([item('flour'), { ...item('milk'), quantity: writes + 1 }]),
+      ]);
+    };
+    state.beforeUpdate = race;
+    expect(await tick()).toEqual({
+      success: false,
+      error: 'The list is busy. Please try again.',
+    });
+    expect(writes).toBe(5);
+    expect(await stored()).toEqual([false, false]);
+  });
+
   it('a suspended owner writes nothing', async () => {
     await suspend(OWNER);
     expect(await tick()).toMatchObject({ success: false, error: 'Unauthorized' });
@@ -370,5 +399,13 @@ describe.each([
     expect(parseShoppingListItems(String(result.data.items))).toMatchObject([
       { name: 'milk', quantity: 0, unit: 'cup' },
     ]);
+  });
+
+  it('is refused for an account pending deletion, and does not use up the limit', async () => {
+    await rows('UPDATE users SET deletion_requested_at = now() WHERE id = $1', [OWNER]);
+    expect(await generate()).toEqual(pendingDeletionRefusal('generate shopping lists'));
+    expect(await rows('SELECT count(*)::int AS n FROM shopping_lists')).toEqual([{ n: 1 }]);
+    const counts = await rows('SELECT * FROM usage_counters');
+    expect(counts.filter((c) => Number(c.count) > 0)).toEqual([]);
   });
 });
