@@ -1,7 +1,11 @@
 import { Suspense } from 'react';
 import { SimilarRecipesSection } from '@/components/recipe/SimilarRecipesSection';
 import { SimilarRecipesSkeleton } from '@/components/recipe/SimilarRecipesWidget';
+import { CookSubstitutionsSection } from '@/components/substitutions/CookSubstitutionsSection';
 import RecipePageClient from './RecipePageClient';
+
+// jk-T0s: rendered per request, so a substitution that is no longer public is in no cached page.
+export const dynamic = 'force-dynamic';
 
 /**
  * Why: #128 — the client page could only start the similar-recipes server action
@@ -18,6 +22,11 @@ export default async function RecipePage({ params }: { params: Promise<{ slug: s
       similarRecipes={
         <Suspense fallback={<SimilarRecipesSkeleton />}>
           <SimilarRecipesSection slugOrId={slug} />
+        </Suspense>
+      }
+      cookSubstitutions={
+        <Suspense fallback={null}>
+          <CookSubstitutionsSection slugOrId={slug} />
         </Suspense>
       }
     />

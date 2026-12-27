@@ -16,6 +16,9 @@ const clientPage = vi.hoisted(() => vi.fn(() => null));
 vi.mock('@/app/actions/recipes', () => ({ getRecipe }));
 vi.mock('@/app/actions/semantic-search', () => ({ findSimilarToRecipe }));
 vi.mock('@/app/recipes/[slug]/RecipePageClient', () => ({ default: clientPage }));
+vi.mock('@/components/substitutions/CookSubstitutionsSection', () => ({
+  CookSubstitutionsSection: () => null,
+}));
 vi.mock('../RecipeCard', () => ({
   RecipeCard: ({ recipe }: { recipe: { name: string } }) => <div>{recipe.name}</div>,
 }));

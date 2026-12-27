@@ -23,6 +23,7 @@ Disallow: /profile/edit
 Disallow: /profile/recipes
 Disallow: /profile/settings
 Disallow: /profile/collections
+Disallow: /profile/substitutions
 
 # Allow public recipe pages
 Allow: /recipes/

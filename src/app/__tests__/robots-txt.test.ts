@@ -73,6 +73,7 @@ describe('public/robots.txt, User-agent: * (#337)', () => {
     '/profile/recipes',
     '/profile/settings',
     '/profile/collections',
+    '/profile/substitutions',
     '/test',
     '/dev',
     '/recipes?env=preview',

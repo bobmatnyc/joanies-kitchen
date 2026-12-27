@@ -31,6 +31,7 @@ import {
 import {
   collectionRecipes,
   collections,
+  cookSubstitutions,
   favorites,
   recipeViews,
   userProfiles,
@@ -49,6 +50,8 @@ export const EXCLUDED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   accounts: ['refresh_token', 'access_token', 'id_token', 'session_state'],
   api_keys: ['key_hash', 'created_by', 'revoked_by'],
   recipe_flags: ['reviewed_by', 'review_notes'],
+  // jk-T0s: `review_note` stays, because the author reads it on the site.
+  cook_substitutions: ['reviewed_by'],
 };
 
 // biome-ignore lint/suspicious/noExplicitAny: accepts neon-http and pglite clients alike.
@@ -116,6 +119,7 @@ function sections(db: ExportDb, userId: string) {
       inArray(inventoryUsageLog.inventory_item_id, ownItemIds)
     ),
     waste_tracking: from(wasteTracking).where(eq(wasteTracking.user_id, userId)),
+    cook_substitutions: from(cookSubstitutions).where(eq(cookSubstitutions.user_id, userId)),
     api_keys: from(apiKeys).where(eq(apiKeys.user_id, userId)),
   };
 }
@@ -146,6 +150,7 @@ export const EXPORTED_TABLES: readonly ExportSection[] = [
   'inventory_items',
   'inventory_usage_log',
   'waste_tracking',
+  'cook_substitutions',
   'api_keys',
 ];
 

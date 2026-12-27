@@ -12,6 +12,7 @@ import {
   varchar,
 } from 'drizzle-orm/pg-core';
 import { createInsertSchema, createSelectSchema } from 'drizzle-zod';
+import { users } from './auth-schema';
 import { recipes } from './schema';
 
 /**
@@ -264,6 +265,49 @@ export type NewRecipeView = typeof recipeViews.$inferInsert;
 
 export const insertRecipeViewSchema = createInsertSchema(recipeViews);
 export const selectRecipeViewSchema = createSelectSchema(recipeViews);
+
+// ============================================================================
+// COOK SUBSTITUTIONS
+// ============================================================================
+
+/**
+ * jk-T0s: ingredient substitutions that users suggest.
+ *
+ * Why: other people see one only after an admin approved it, so the row holds
+ * the review state with the text.
+ * What: `ingredient_key` is the ingredient reduced for the search (`storedIngredientKey`).
+ * `review_note` is the reason for a rejection; the author reads it. The rows go
+ * with the account.
+ * Test: `src/app/actions/__tests__/cook-substitutions.test.ts`
+ */
+export const cookSubstitutions = pgTable(
+  'cook_substitutions',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    user_id: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    ingredient: text('ingredient').notNull(),
+    ingredient_key: text('ingredient_key').notNull(),
+    substitute: text('substitute').notNull(),
+    ratio: text('ratio').notNull(),
+    note: text('note'),
+    status: text('status', { enum: ['pending', 'approved', 'rejected'] })
+      .notNull()
+      .default('pending'),
+    review_note: text('review_note'),
+    reviewed_by: text('reviewed_by'),
+    reviewed_at: timestamp('reviewed_at'),
+    created_at: timestamp('created_at').notNull().defaultNow(),
+    updated_at: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('cook_substitutions_status_key_idx').on(table.status, table.ingredient_key),
+    index('cook_substitutions_user_id_idx').on(table.user_id),
+  ]
+);
 
 // ============================================================================
 // PHASE 1 EXPORTS

@@ -19,7 +19,9 @@ export const queryDatabase: RunQuery = async (text) => {
   return (await sql.query(text)) as Record<string, unknown>[];
 };
 
-export const SCHEMA_QUERY = `SELECT to_regclass('user_suspensions') IS NOT NULL AS ready`;
+/** The tables whose migrations must be applied before the code that needs them. */
+export const SCHEMA_QUERY = `SELECT to_regclass('user_suspensions') IS NOT NULL
+  AND to_regclass('cook_substitutions') IS NOT NULL AS ready`;
 
 /**
  * Why: a page built while a table is missing is stored empty, and the build

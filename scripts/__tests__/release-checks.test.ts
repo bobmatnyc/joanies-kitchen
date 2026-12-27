@@ -14,7 +14,8 @@ const log = (line: string) => void lines.push(line);
 
 beforeEach(async () => {
   lines = [];
-  await client.exec(`DROP TABLE IF EXISTS user_suspensions; DROP TABLE IF EXISTS recipes;
+  await client.exec(`DROP TABLE IF EXISTS user_suspensions;
+    DROP TABLE IF EXISTS cook_substitutions; DROP TABLE IF EXISTS recipes;
     CREATE TABLE recipes (is_system_recipe boolean, is_public boolean,
       moderation_status text, deleted_at timestamp);`);
 });
@@ -30,9 +31,14 @@ describe('checkReleaseSchema', () => {
     }
   );
 
-  it('fails a production build until the table exists', async () => {
+  it.each([
+    ['user_suspensions', 'cook_substitutions'],
+    ['cook_substitutions', 'user_suspensions'],
+  ])('fails a production build until %s and %s both exist', async (first, second) => {
     expect(await checkReleaseSchema('production', query, log)).toBe(1);
-    await client.exec('CREATE TABLE user_suspensions (id text)');
+    await client.exec(`CREATE TABLE ${first} (id text)`);
+    expect(await checkReleaseSchema('production', query, log)).toBe(1);
+    await client.exec(`CREATE TABLE ${second} (id text)`);
     expect(await checkReleaseSchema('production', query, log)).toBe(0);
   });
 
