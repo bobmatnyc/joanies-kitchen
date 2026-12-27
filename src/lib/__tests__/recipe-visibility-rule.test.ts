@@ -201,3 +201,30 @@ it('the owner reads the review state in plain words', () => {
   expect(recipeReviewLabel(false, 'pending')?.label).toBe('Private');
   expect(recipeReviewLabel(false, 'approved')?.label).toBe('Private');
 });
+
+// #354: administrators read these recipes too, so no description says that only the owner does.
+it.each([
+  [
+    true,
+    'rejected',
+    "This recipe was reviewed and not approved. Only you and Joanie's Kitchen administrators can see it.",
+  ],
+  [
+    true,
+    'flagged',
+    "This recipe is being checked. Only you and Joanie's Kitchen administrators can see it for now.",
+  ],
+  [
+    false,
+    'pending',
+    "Only you and Joanie's Kitchen administrators can see this recipe. If you make it public, it is reviewed first.",
+  ],
+  [false, 'approved', "Only you and Joanie's Kitchen administrators can see this recipe."],
+  [
+    true,
+    'pending',
+    "Only you and Joanie's Kitchen administrators can see this recipe until it is approved.",
+  ],
+])('names the administrators to the owner (public %s, %s)', (isPublic, status, description) => {
+  expect(recipeReviewLabel(isPublic, status)?.description).toBe(description);
+});

@@ -175,7 +175,7 @@ export function RecipeForm({ recipe, editNeedsReview = false }: RecipeFormProps)
           result.data.moderation_status === 'pending';
         toast.success(
           waits
-            ? 'Recipe updated. It waits for review, and only you can see it until it is approved.'
+            ? "Recipe updated. It waits for review, and only you and Joanie's Kitchen administrators can see it until it is approved."
             : recipe
               ? 'Recipe updated successfully'
               : 'Recipe created successfully'
@@ -427,7 +427,7 @@ export function RecipeForm({ recipe, editNeedsReview = false }: RecipeFormProps)
         {editNeedsReview && (
           <p role="note" className="rounded-lg border bg-muted p-4 text-sm">
             If you change the text, images, tags or links, this recipe waits for review again. Only
-            you can see it until it is approved.
+            you and Joanie's Kitchen administrators can see it until it is approved.
           </p>
         )}
 

@@ -95,10 +95,14 @@ describe('RecipeForm for an approved recipe', () => {
       data: { id: 'r-1', moderation_status: 'pending' },
     });
     render(<RecipeForm recipe={recipe(VALID)} editNeedsReview />);
-    expect(screen.getByRole('note').textContent).toMatch(/waits for review again/);
+    expect(screen.getByRole('note')).toHaveTextContent(
+      "this recipe waits for review again. Only you and Joanie's Kitchen administrators can see it until it is approved."
+    );
     await renameAndSubmit(updateRecipe);
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/waits for review/))
+      expect(toast.success).toHaveBeenCalledWith(
+        "Recipe updated. It waits for review, and only you and Joanie's Kitchen administrators can see it until it is approved."
+      )
     );
   });
 

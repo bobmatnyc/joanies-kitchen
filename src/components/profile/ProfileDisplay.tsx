@@ -137,7 +137,8 @@ export function ProfileDisplay({ profile, stats, isOwnProfile = false }: Profile
             <p className="text-xs text-gray-500 mt-4 text-center">
               {stats.recipesCreated - stats.publicRecipes}{' '}
               {stats.recipesCreated - stats.publicRecipes === 1 ? 'recipe is' : 'recipes are'}{' '}
-              private or waiting for review. Only you can see them.
+              private or waiting for review. Only you and Joanie's Kitchen administrators can see
+              them.
             </p>
           )}
         </div>

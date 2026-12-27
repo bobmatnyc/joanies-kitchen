@@ -280,7 +280,7 @@ export function RecipeUploadWizard({ onComplete, onCancel }: RecipeUploadWizardP
         toast.success(
           formData.isPublic
             ? 'Recipe submitted. It appears publicly after a review.'
-            : 'Recipe saved. Only you can see it.'
+            : "Recipe saved. Only you and Joanie's Kitchen administrators can see it."
         );
 
         // Call completion callback if provided

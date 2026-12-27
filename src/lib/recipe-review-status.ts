@@ -13,13 +13,15 @@ export function recipeReviewLabel(
   if (status === 'rejected') {
     return {
       label: 'Not approved',
-      description: 'This recipe was reviewed and not approved. Only you can see it.',
+      description:
+        "This recipe was reviewed and not approved. Only you and Joanie's Kitchen administrators can see it.",
     };
   }
   if (status === 'flagged') {
     return {
       label: 'On hold for review',
-      description: 'This recipe is being checked. Only you can see it for now.',
+      description:
+        "This recipe is being checked. Only you and Joanie's Kitchen administrators can see it for now.",
     };
   }
   if (isPublic === false) {
@@ -27,14 +29,15 @@ export function recipeReviewLabel(
       label: 'Private',
       description:
         status === 'pending'
-          ? 'Only you can see this recipe. If you make it public, it is reviewed first.'
-          : 'Only you can see this recipe.',
+          ? "Only you and Joanie's Kitchen administrators can see this recipe. If you make it public, it is reviewed first."
+          : "Only you and Joanie's Kitchen administrators can see this recipe.",
     };
   }
   if (status === 'pending') {
     return {
       label: 'Waiting for review',
-      description: 'Only you can see this recipe until it is approved.',
+      description:
+        "Only you and Joanie's Kitchen administrators can see this recipe until it is approved.",
     };
   }
   return null;
