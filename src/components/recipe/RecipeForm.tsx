@@ -418,7 +418,7 @@ export function RecipeForm({ recipe, editNeedsReview = false }: RecipeFormProps)
               <p className="text-sm text-muted-foreground mt-2">
                 {formData.isPublic
                   ? 'After a review, this recipe is visible to everyone and can be copied by other users.'
-                  : 'This recipe is only visible to you.'}
+                  : "Only you and Joanie's Kitchen administrators can see this recipe."}
               </p>
             </CardContent>
           </Card>

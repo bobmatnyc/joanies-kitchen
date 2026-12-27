@@ -276,7 +276,7 @@ export function RecipeStepReview({ formData, updateFormData, onEditStep }: Recip
               <p className="text-sm text-muted-foreground">
                 {formData.isPublic
                   ? 'Visible to everyone after a review'
-                  : 'Only visible to you (recommended for first submission)'}
+                  : "Only you and Joanie's Kitchen administrators can see this recipe."}
               </p>
             </div>
           </div>
