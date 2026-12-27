@@ -4,29 +4,46 @@
  * Why: `crawl_cost_events` is written after a call, so a check against it alone
  * lets parallel calls pass together. One member must not use the whole day's
  * budget, and members together must leave the part the crawl and admins need.
- * What: `reserveSpend` takes a call's estimated cost from the member's share and
- * from the members' part before the call, in micro-dollars in `usage_counters`.
+ * Signed-out visitors can change address at will, so all of them share a separate,
+ * smaller part and cannot use the members' one.
+ * What: `reserveSpend` takes a call's estimated cost from the caller's own share and
+ * from the members' or the visitors' part before the call, in micro-dollars in `usage_counters`.
  * `settle` replaces the estimate with the booked cost afterwards. A call that is
  * never settled keeps its estimate, which only makes the share stricter.
  * Test: `src/lib/costs/__tests__/member-budget.test.ts`
  */
 
 import { adjustUnits, reserveUnits, type UsageDb, utcDayStart } from '@/lib/rate-limit/counter';
-import { MEMBER_AI_BUDGET } from '@/lib/rate-limit/limits';
+import { MEMBER_AI_BUDGET, VISITOR_AI_BUDGET } from '@/lib/rate-limit/limits';
 import type { Spender } from './spender';
 
 const MICROS_PER_USD = 1_000_000;
 const USER_BUCKET = 'ai-spend:user';
-const MEMBERS_BUCKET = 'ai-spend:members';
-const MEMBERS_KEY = 'all';
+const GROUP_KEY = 'all';
+
+/** The shared part each kind of caller draws on, and one caller's share of it. */
+const GROUPS = {
+  member: {
+    bucket: 'ai-spend:members',
+    perCallerUsd: MEMBER_AI_BUDGET.perUserUsd,
+    totalUsd: MEMBER_AI_BUDGET.allMembersUsd,
+    refusal: 'members',
+  },
+  visitor: {
+    bucket: 'ai-spend:visitors',
+    perCallerUsd: VISITOR_AI_BUDGET.perVisitorUsd,
+    totalUsd: VISITOR_AI_BUDGET.allVisitorsUsd,
+    refusal: 'visitors',
+  },
+} as const;
 
 export interface SpendReservation {
   /** Replaces the estimate with the real cost. The first call counts. Never throws. */
   settle: (actualUsd: number) => Promise<void>;
 }
 
-/** Which budget had no room: the member's own share, or the part all members use. */
-export type BudgetRefusal = 'user' | 'members';
+/** Which budget had no room: the caller's own share, or the part all members or all visitors use. */
+export type BudgetRefusal = 'user' | 'members' | 'visitors';
 
 /** Rounded up, and at least one unit, so every paid call is counted. */
 function toMicros(usd: number): number {
@@ -47,13 +64,14 @@ export async function reserveSpend(
 
   const day = utcDayStart(now);
   const estimate = toMicros(estimateUsd);
-  const userLimit = toMicros(MEMBER_AI_BUDGET.perUserUsd);
-  const membersLimit = toMicros(MEMBER_AI_BUDGET.allMembersUsd);
+  const group = GROUPS[spender.kind];
+  const userLimit = toMicros(group.perCallerUsd);
+  const groupLimit = toMicros(group.totalUsd);
 
   if (!(await reserveUnits(db, USER_BUCKET, spender.key, day, estimate, userLimit))) return 'user';
-  if (!(await reserveUnits(db, MEMBERS_BUCKET, MEMBERS_KEY, day, estimate, membersLimit))) {
+  if (!(await reserveUnits(db, group.bucket, GROUP_KEY, day, estimate, groupLimit))) {
     await adjustUnits(db, USER_BUCKET, spender.key, day, -estimate);
-    return 'members';
+    return group.refusal;
   }
 
   let settled = false;
@@ -66,7 +84,7 @@ export async function reserveSpend(
       if (delta === 0) return;
       try {
         await adjustUnits(db, USER_BUCKET, spender.key, day, delta);
-        await adjustUnits(db, MEMBERS_BUCKET, MEMBERS_KEY, day, delta);
+        await adjustUnits(db, group.bucket, GROUP_KEY, day, delta);
       } catch (error) {
         console.error('[MemberBudget] could not correct a reserved cost:', error);
       }

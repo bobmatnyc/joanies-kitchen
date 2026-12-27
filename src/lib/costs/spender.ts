@@ -1,21 +1,21 @@
 /**
  * jk-T0g: who a paid call is for.
  *
- * Why: members and visitors share one part of the daily AI budget; the daily
- * crawl, admins and operator scripts use the rest. Paid calls sit deep inside
+ * Why: members have one part of the daily AI budget and signed-out visitors a smaller
+ * one; the daily crawl, admins and operator scripts use the rest. Paid calls sit deep inside
  * shared code, so the caller is resolved where the money is spent and a new
  * call site cannot forget to say who it is.
  * What: `currentSpender` reads, in order: the user an API route authenticated
  * (`withSpendingUser`), the cron bearer secret, then the session. An admin and the
- * cron job are `reserved`. Everyone else is a `member`, keyed by user id, or by IP
- * when signed out. Code outside any request (an operator script) is `reserved`.
+ * cron job are `reserved`. Any other user is a `member`, keyed by user id; a
+ * signed-out caller is a `visitor`, keyed by IP. Code outside any request (an operator script) is `reserved`.
  * A caller that cannot be identified counts as a visitor, never as `reserved`.
  * Test: `src/lib/costs/__tests__/member-budget.test.ts`
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-export type Spender = { kind: 'reserved' } | { kind: 'member'; key: string };
+export type Spender = { kind: 'reserved' } | { kind: 'member' | 'visitor'; key: string };
 
 const RESERVED: Spender = { kind: 'reserved' };
 const spendingUser = new AsyncLocalStorage<string>();
@@ -56,5 +56,5 @@ export async function currentSpender(): Promise<Spender> {
   if (userId) return spenderForUser(userId);
 
   const { rateLimitKey } = await import('@/lib/rate-limit');
-  return { kind: 'member', key: rateLimitKey(null, requestHeaders) };
+  return { kind: 'visitor', key: rateLimitKey(null, requestHeaders) };
 }

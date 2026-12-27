@@ -414,6 +414,8 @@ Get substitutions for multiple ingredients at once (batch operation).
 
 **Performance**: Runs in parallel, faster than multiple single calls
 
+**Limits**: at most 50 different ingredients per call (`MAX_SUBSTITUTION_INGREDIENTS`), counted after blanks and repeats are removed. A longer list is refused with `errorCode: 'TOO_MANY_INGREDIENTS'` before any AI call. The result holds one entry per different ingredient. AI spend is limited per UTC day: a signed-out visitor to $0.25 per IP address and all visitors together to $1; a member to $1.50 and all members together to $4. Over a limit the call returns `AI_BUDGET_REACHED` with `retryAfterSec`.
+
 ---
 
 ### AI Recipe Actions

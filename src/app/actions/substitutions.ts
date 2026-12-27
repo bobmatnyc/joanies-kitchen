@@ -10,8 +10,10 @@ import { isPaidCallBlocked, type PaidCallBlockedCode } from '@/lib/costs';
 import { enforceRateLimit } from '@/lib/rate-limit';
 import { getSessionUserId } from '@/lib/session-user';
 import {
+  distinctIngredients,
   getBatchSubstitutions,
   needsAiSubstitution,
+  TooManyIngredientsError,
 } from '@/lib/substitutions/substitution-service';
 import type { SubstitutionContext, SubstitutionResult } from '@/lib/substitutions/types';
 import { toErrorMessage } from '@/lib/utils/error-handling';
@@ -24,16 +26,21 @@ interface ActionResult<T> {
   data?: T;
   error?: string;
   /** #17: typed refusal before any paid AI call. */
-  errorCode?: 'RATE_LIMITED' | 'LIMITER_UNAVAILABLE' | 'AI_FAILED' | PaidCallBlockedCode; // #57: cost codes
+  errorCode?:
+    | 'RATE_LIMITED'
+    | 'LIMITER_UNAVAILABLE'
+    | 'AI_FAILED'
+    | 'TOO_MANY_INGREDIENTS' // jk-T0g
+    | PaidCallBlockedCode; // #57: cost codes
   retryAfterSec?: number;
 }
 
 /**
  * Get substitutions for multiple ingredients at once
  *
- * @param ingredients - Array of ingredient names
+ * @param ingredients - Ingredient names; at most `MAX_SUBSTITUTION_INGREDIENTS` different ones
  * @param context - Optional context
- * @returns Array of SubstitutionResults
+ * @returns One SubstitutionResult per different ingredient
  *
  * @example
  * ```ts
@@ -67,8 +74,8 @@ export async function getMultipleIngredientSubstitutions(
       };
     }
 
-    // Filter out empty strings
-    const validIngredients = ingredients.filter((i) => i && i.trim() !== '');
+    // jk-T0g: blanks and repeats out, then the size limit, before anything is counted or paid.
+    const validIngredients = distinctIngredients(ingredients);
     if (validIngredients.length === 0) {
       return {
         success: false,
@@ -124,6 +131,9 @@ export async function getMultipleIngredientSubstitutions(
       data: results,
     };
   } catch (error) {
+    if (error instanceof TooManyIngredientsError) {
+      return { success: false, error: error.message, errorCode: 'TOO_MANY_INGREDIENTS' };
+    }
     console.error('Error getting multiple ingredient substitutions:', error);
     // #57: the daily cost ceiling returns its typed code.
     if (isPaidCallBlocked(error)) {
