@@ -12,9 +12,18 @@ import { userNotSuspended } from '@/lib/suspension/check';
 
 const itemChecksSchema = z.object({
   id: shoppingListIdSchema.shape.id,
-  /** The name guards the position: a list replaced elsewhere must not get a tick on another item. */
+  /**
+   * Name and unit guard the position: a list replaced elsewhere must not get a tick on
+   * another item, and two items can share a name. A page opened before `unit` was added omits it.
+   */
   targets: z
-    .array(z.object({ index: z.number().int().nonnegative(), name: z.string() }))
+    .array(
+      z.object({
+        index: z.number().int().nonnegative(),
+        name: z.string(),
+        unit: z.string().optional(),
+      })
+    )
     .min(1)
     .max(2_000),
   checked: z.boolean(),
@@ -45,8 +54,14 @@ export async function setShoppingListItemsChecked(input: unknown) {
       const [list] = await db.select({ items: shoppingLists.items }).from(shoppingLists).where(own);
       if (!list) return { success: false as const, error: 'Shopping list not found' };
 
-      const items: Array<{ name?: unknown; checked?: unknown }> = JSON.parse(list.items);
-      if (targets.some(({ index, name }) => items[index]?.name !== name)) {
+      const items: Array<{ name?: unknown; unit?: unknown; checked?: unknown }> = JSON.parse(
+        list.items
+      );
+      const moved = targets.some(
+        ({ index, name, unit }) =>
+          items[index]?.name !== name || (unit !== undefined && items[index].unit !== unit)
+      );
+      if (moved) {
         return {
           success: false as const,
           error: 'This list has changed. Reload the page and try again.',

@@ -26,7 +26,7 @@ interface ShoppingListViewProps {
   standalone?: boolean;
 }
 
-type ItemTarget = { index: number; name: string };
+type ItemTarget = { index: number; name: string; unit: string };
 
 const NETWORK_ERROR = 'Check your connection and try again.';
 const GUEST_LIST_GONE = 'This list is no longer in this browser.';
@@ -175,7 +175,7 @@ export function ShoppingListView({ shoppingList, standalone = false }: ShoppingL
     const targets = indexes.flatMap((index) => {
       const item = storedItems[index];
       if (!item || saving.current.has(index) || item.checked === checked) return [];
-      return [{ index, name: item.name }];
+      return [{ index, name: item.name, unit: item.unit }];
     });
     if (targets.length === 0) return false;
 

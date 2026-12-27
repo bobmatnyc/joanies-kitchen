@@ -90,8 +90,10 @@ const stored = async () => {
   return JSON.parse(String(row.items)).map((i: { checked: boolean }) => i.checked) as boolean[];
 };
 const openPage = (id = LIST) => ShoppingListPage({ params: Promise.resolve({ id }) });
-const tick = (targets = [FLOUR], checked = true) =>
-  setShoppingListItemsChecked({ id: LIST, targets, checked });
+const tick = (
+  targets: Array<{ index: number; name: string; unit?: string }> = [FLOUR],
+  checked = true
+) => setShoppingListItemsChecked({ id: LIST, targets, checked });
 const suspend = (userId: string) =>
   client.exec(`INSERT INTO user_suspensions (id, suspended_user_id, reason, suspended_at, suspended_by)
     VALUES ('s1', '${userId}', 'spam', now(), 'admin')`);
@@ -255,6 +257,29 @@ describe('setShoppingListItemsChecked', () => {
     expect(await stored()).toEqual([false, false]);
   });
 
+  describe('with two items of the same name', () => {
+    const cups = { ...item('flour'), quantity: 2, unit: 'cups' };
+    const grams = { ...item('flour'), quantity: 100, unit: 'g' };
+    const store = (items: unknown[]) =>
+      rows('UPDATE shopping_lists SET items = $1', [JSON.stringify(items)]);
+    const itemsNow = async () =>
+      JSON.parse(String((await rows('SELECT items FROM shopping_lists'))[0].items));
+
+    it('ticks only the one at the position', async () => {
+      await store([cups, grams]);
+      expect(await tick([{ index: 1, name: 'flour', unit: 'g' }])).toEqual({ success: true });
+      expect(await itemsNow()).toEqual([cups, { ...grams, checked: true }]);
+    });
+
+    it('refuses the tick when the two have changed places', async () => {
+      await store([grams, cups]);
+      expect(await tick([{ index: 1, name: 'flour', unit: 'g' }])).toMatchObject({
+        success: false,
+      });
+      expect(await itemsNow()).toEqual([grams, cups]);
+    });
+  });
+
   it.each([
     ['another user', OTHER, 'Shopping list not found'],
     ['a signed-out visitor', null, 'Unauthorized'],
@@ -390,6 +415,37 @@ describe.each([
       ['to taste', 0, ''],
       ['1 cup (optional)', 0, ''],
     ]);
+  });
+
+  it('keeps one ingredient in cups and in grams as two items, and both open', async () => {
+    await cookWith(['2 cups flour', '100 g flour', '1 cup flour', '2 eggs', 'salt to taste']);
+    const result = await generate();
+    if (!result.success || !('data' in result) || !result.data) throw new Error('no list made');
+
+    const items = parseShoppingListItems(String(result.data.items));
+    expect(items.map((i) => [i.name, i.quantity, i.unit, i.from_recipes])).toEqual([
+      ['flour', 3, 'cups', [RECIPE]],
+      ['flour', 100, 'g', [RECIPE]],
+      ['eggs', 2, 'pieces', [RECIPE]],
+      ['salt', 0, '', [RECIPE]],
+    ]);
+    expect(renderToStaticMarkup(await openPage(result.data.id))).toContain('0 of 4 items ticked');
+  });
+
+  it('leaves out both items of a name that is not bought', async () => {
+    await cookWith(['2 cups water', '100 g water', '1 cup milk']);
+    await rows(
+      `INSERT INTO ingredients (name, display_name, category, is_purchaseable)
+       VALUES ('water', 'Water', 'other', false)`
+    );
+    try {
+      const result = await generate();
+      if (!result.success || !('data' in result) || !result.data) throw new Error('no list made');
+      const items = parseShoppingListItems(String(result.data.items));
+      expect(items.map((i) => i.name)).toEqual(['milk']);
+    } finally {
+      await client.exec('DELETE FROM ingredients;');
+    }
   });
 
   it('stores quantity 0 for "1/0 cup milk"', async () => {

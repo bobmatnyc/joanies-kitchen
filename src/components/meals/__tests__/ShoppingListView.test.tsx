@@ -70,7 +70,7 @@ describe('ShoppingListView', () => {
 
     expect(mocks.setChecked).toHaveBeenCalledWith({
       id: listOf([]).id,
-      targets: [{ index: 1, name: 'rosewater' }],
+      targets: [{ index: 1, name: 'rosewater', unit: '' }],
       checked: true,
     });
     expect(box('rosewater')).toBeChecked();
@@ -160,6 +160,42 @@ describe('ShoppingListView', () => {
     expect(mocks.toastSuccess).not.toHaveBeenCalled();
   });
 
+  describe('with two items of the same name', () => {
+    const cups = { ...item('saffron'), quantity: 2, unit: 'cups' };
+    const grams = { ...item('saffron'), quantity: 100, unit: 'g' };
+
+    it("a member's tick, a failed tick and Mark All each act on their own item", async () => {
+      show([cups, grams]);
+      await userEvent.click(box('100 g'));
+      expect(mocks.setChecked).toHaveBeenLastCalledWith(
+        expect.objectContaining({ targets: [{ index: 1, name: 'saffron', unit: 'g' }] })
+      );
+      expect(box('100 g')).toBeChecked();
+      expect(box('2 cups')).not.toBeChecked();
+
+      mocks.setChecked.mockResolvedValueOnce({ success: false, error: 'Nope.' });
+      await userEvent.click(box('2 cups'));
+      await waitFor(() => expect(box('2 cups')).not.toBeChecked());
+      expect(box('100 g')).toBeChecked();
+
+      await userEvent.click(screen.getByRole('button', { name: /mark all/i }));
+      expect(mocks.setChecked).toHaveBeenLastCalledWith(
+        expect.objectContaining({ targets: [{ index: 0, name: 'saffron', unit: 'cups' }] })
+      );
+      expect(screen.getByText('2 of 2 items ticked')).toBeInTheDocument();
+    });
+
+    it("a guest's tick is stored on its own item only", async () => {
+      const guest = showGuest([cups, grams]);
+      await userEvent.click(box('100 g'));
+      expect(box('2 cups')).not.toBeChecked();
+      expect(JSON.parse(getGuestShoppingListById(guest.id)?.items ?? '')).toEqual([
+        cups,
+        { ...grams, checked: true },
+      ]);
+    });
+  });
+
   describe('with an unreadable item in the middle', () => {
     const BAD = { name: '', quantity: null, extra: 'kept' };
     const items = [item('saffron'), BAD, item('rosewater')];
@@ -170,12 +206,12 @@ describe('ShoppingListView', () => {
       expect(screen.getByText('1 item in this list cannot be read.')).toBeInTheDocument();
       await userEvent.click(box('rosewater'));
       expect(mocks.setChecked).toHaveBeenLastCalledWith(
-        expect.objectContaining({ targets: [{ index: 2, name: 'rosewater' }] })
+        expect.objectContaining({ targets: [{ index: 2, name: 'rosewater', unit: '' }] })
       );
 
       await userEvent.click(screen.getByRole('button', { name: /mark all/i }));
       expect(mocks.setChecked).toHaveBeenLastCalledWith(
-        expect.objectContaining({ targets: [{ index: 0, name: 'saffron' }] })
+        expect.objectContaining({ targets: [{ index: 0, name: 'saffron', unit: '' }] })
       );
       expect(screen.getByText('2 of 2 items ticked')).toBeInTheDocument();
     });

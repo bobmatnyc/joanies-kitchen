@@ -66,6 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **shopping lists**: an ingredient that recipes give in units that cannot be added, such as "2 cups flour" and "100 g flour", stays on the list as two items, each with its own quantity and recipes; before, the later one replaced the earlier one. Quantities that can be added still are, now also "1 clove" and "3 cloves". A tick checks the item's unit as well as its name, so it cannot land on the other item. Stored lists are not changed. No migration (jk-T0p)
 - **accessibility**: every tick box shows its whole box, its tick and a visible focus ring; before, only a 12 px strip of the box was visible
 - **recipes**: a very long word in a recipe's name wraps on recipe cards instead of being cut off
 - **auth**: a suspended user who comments from a page that was already open reads "This account is suspended." instead of "Authentication required"

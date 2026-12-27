@@ -369,98 +369,80 @@ function parseQuantity(qtyStr: string): number {
   return parseFloat(qtyStr);
 }
 
+/** Two items can be added when these are equal: "clove" and "cloves", "cup" and "tbsp". */
+function additionKey(item: ShoppingListItem): string {
+  const { baseUnit } = convertToBaseUnit(item.quantity, item.unit);
+  const singular = baseUnit
+    .toLowerCase()
+    .trim()
+    .replace(/(?<=x|ch)es$|s$/, '');
+  // A "to taste" item is shown without a quantity, so it must not absorb a measured one.
+  return `${singular}|${item.isToTaste === true}`;
+}
+
 /**
- * Consolidate shopping list items
- * - Combines items with same name (after normalization)
- * - Converts units to common base
- * - Sums quantities
- * - Consolidates usage notes
+ * Why: a shopping list shows one line per ingredient, and must lose no quantity
+ * and no recipe.
+ * What: adds up items with the same name (after normalization) whose units can
+ * be added, and joins their recipes and usage notes. Items with the same name
+ * and other units, such as "2 cups flour" and "100 g flour", stay separate, so
+ * a name can occur more than once in the result.
+ * Test: `src/lib/utils/__tests__/ingredient-consolidation.test.ts`
  */
 export function consolidateShoppingListItems(items: ShoppingListItem[]): ShoppingListItem[] {
-  const consolidated = new Map<
-    string,
-    ShoppingListItem & { originalNames?: string[]; usageNotes?: (string | null)[] }
-  >();
+  const entries: Array<{
+    matchName: string;
+    addKey: string;
+    usageNotes: (string | null)[];
+    item: ShoppingListItem;
+  }> = [];
 
   for (const item of items) {
     // Use the new normalization that handles usage notes
-    const normalizedName = normalizeForShopping(item.name);
+    const name = normalizeForShopping(item.name);
     const usageNote = extractUsageNotes(item.name);
+    const addKey = additionKey(item);
 
-    // Check if similar item already exists
-    let matchedKey: string | null = null;
-    let highestSimilarity = 0;
-
-    for (const [key, _existingItem] of consolidated.entries()) {
-      const similarity = calculateIngredientSimilarity(normalizedName, key);
-      if (similarity > 0.85 && similarity > highestSimilarity) {
+    // The most similar name wins; under that name, the item it can be added to.
+    let match: (typeof entries)[number] | undefined;
+    let highestSimilarity = 0.85;
+    for (const entry of entries) {
+      const similarity = calculateIngredientSimilarity(name, entry.matchName);
+      if (similarity <= 0.85 || similarity < highestSimilarity) continue;
+      if (similarity > highestSimilarity) {
         highestSimilarity = similarity;
-        matchedKey = key;
+        match = undefined;
       }
+      if (!match && entry.addKey === addKey) match = entry;
     }
 
-    if (matchedKey) {
-      // Merge with existing item
-      const existing = consolidated.get(matchedKey)!;
-
-      // Convert both to common base unit
-      const { baseQuantity: existingBase, baseUnit: existingBaseUnit } = convertToBaseUnit(
-        existing.quantity,
-        existing.unit
-      );
-      const { baseQuantity: newBase, baseUnit: newBaseUnit } = convertToBaseUnit(
-        item.quantity,
-        item.unit
-      );
-
-      // Only consolidate if units are compatible (same base unit)
-      if (existingBaseUnit === newBaseUnit) {
-        const combinedBase = existingBase + newBase;
-        const { quantity, unit } = convertFromBaseUnit(combinedBase, existingBaseUnit);
-
-        // Preserve isToTaste flag - if either item is "to taste", mark the result as such
-        const isToTaste = existing.isToTaste || item.isToTaste;
-
-        // Consolidate usage notes
-        const existingNotes = existing.usageNotes || [];
-        const combinedNotes = [...existingNotes, usageNote];
-        const consolidatedNote = consolidateUsageNotes(combinedNotes);
-
-        consolidated.set(matchedKey, {
-          ...existing,
-          name: normalizedName, // Use normalized name for display
-          quantity: isToTaste ? 0 : quantity, // Zero out quantity if "to taste"
-          unit,
-          from_recipes: [...new Set([...existing.from_recipes, ...item.from_recipes])],
-          estimated_price: (existing.estimated_price || 0) + (item.estimated_price || 0),
-          isToTaste,
-          originalNames: [...(existing.originalNames || []), item.name],
-          usageNotes: combinedNotes,
-          notes: consolidatedNote || existing.notes, // Add consolidated usage notes to notes field
-        });
-      } else {
-        // Units not compatible - keep separate
-        consolidated.set(normalizedName, {
-          ...item,
-          name: normalizedName,
-          originalNames: [item.name],
-          usageNotes: [usageNote],
-        });
-      }
-    } else {
-      // New item
-      consolidated.set(normalizedName, {
-        ...item,
-        name: normalizedName, // Use normalized name for display
-        originalNames: [item.name],
+    if (!match) {
+      entries.push({
+        matchName: name,
+        addKey,
         usageNotes: [usageNote],
-        notes: usageNote || item.notes, // Include usage note in notes field if present
+        item: { ...item, name, notes: usageNote || item.notes },
       });
+      continue;
     }
+
+    const existing = match.item;
+    const a = convertToBaseUnit(existing.quantity, existing.unit);
+    const b = convertToBaseUnit(item.quantity, item.unit);
+    // The longer spelling is the plural: "1 clove" and "3 cloves" are "4 cloves".
+    const baseUnit = b.baseUnit.length > a.baseUnit.length ? b.baseUnit : a.baseUnit;
+    match.usageNotes.push(usageNote);
+    match.item = {
+      ...existing,
+      name,
+      ...convertFromBaseUnit(a.baseQuantity + b.baseQuantity, baseUnit),
+      from_recipes: [...new Set([...existing.from_recipes, ...item.from_recipes])],
+      estimated_price: (existing.estimated_price || 0) + (item.estimated_price || 0),
+      notes: consolidateUsageNotes(match.usageNotes) || existing.notes,
+    };
   }
 
-  // Remove temporary tracking fields before returning
-  return Array.from(consolidated.values()).map(({ originalNames, usageNotes, ...item }) => item);
+  return entries.map((entry) => entry.item);
 }
 
 /**
