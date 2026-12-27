@@ -141,4 +141,66 @@ describe('SubstitutionSuggestionsWrapper', () => {
     await waitFor(() => expect(subAction).toHaveBeenCalledTimes(2));
     expect(await screen.findByText(/smart substitutions/i)).toBeTruthy();
   });
+
+  // A stable array: the component refetches when the array identity changes.
+  const LONG_LIST = Array.from({ length: 62 }, (_, i) => `ingredient ${i}`);
+
+  it.each([
+    ['signed in', U1],
+    ['signed out', null],
+  ])(
+    'jk-T0g: %s, a list over the limit shows the message, no button and no request',
+    async (_who, user) => {
+      auth.value = { isLoaded: true, user };
+      // What the server answers when the list is sent.
+      subAction.mockResolvedValue({
+        success: false,
+        error: 'Substitutions work for up to 50 ingredients at a time; this list has 62.',
+        errorCode: 'TOO_MANY_INGREDIENTS',
+      });
+      render(
+        <SubstitutionSuggestionsWrapper recipeId="r1" recipeName="Mole" ingredients={LONG_LIST} />
+      );
+      await screen.findByText(/smart substitutions/i);
+      const show = screen.queryByRole('button', { name: /show substitutions/i });
+      if (show) fireEvent.click(show);
+      expect(
+        await screen.findByText(/up to 50 ingredients at a time; this list has 62/)
+      ).toBeTruthy();
+      expect(screen.queryAllByRole('button')).toEqual([]);
+      expect(subAction).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(['AI_BUDGET_REACHED', 'COST_CAP_REACHED'])(
+    'jk-T0g: %s shows the reset time and no Try again',
+    async (errorCode) => {
+      auth.value = { isLoaded: true, user: U1 };
+      const error = "You have used today's share of AI features. Try again in 6 h.";
+      subAction.mockResolvedValue({ success: false, error, errorCode, retryAfterSec: 6 * 3600 });
+      const reset = new Date(Date.now() + 6 * 3_600_000);
+      renderWrapper();
+      expect(await screen.findByText(error)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /try again/i })).toBeNull();
+      const day = reset.toLocaleDateString([], { weekday: 'long' });
+      expect(screen.getByText(/AI features are back/).textContent).toContain(day);
+      expect(screen.getByText(/AI features are back .*\d:\d\d/)).toBeTruthy();
+    }
+  );
+
+  it.each(['RATE_LIMITED', 'LIMITER_UNAVAILABLE', 'COST_GUARD_UNAVAILABLE'])(
+    'jk-T0g: %s keeps Try again',
+    async (errorCode) => {
+      auth.value = { isLoaded: true, user: U1 };
+      subAction.mockResolvedValue({
+        success: false,
+        error: 'Not now',
+        errorCode,
+        retryAfterSec: 30,
+      });
+      renderWrapper();
+      expect(await screen.findByRole('button', { name: /try again/i })).toBeTruthy();
+      expect(screen.queryByText(/AI features are back/)).toBeNull();
+    }
+  );
 });

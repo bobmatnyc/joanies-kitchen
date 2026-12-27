@@ -87,18 +87,23 @@ export interface PaidCallTicket extends SpendReservation {
   spentUsd: number;
 }
 
-function budgetRefusal(refusal: BudgetRefusal, now: Date): PaidCallBlockedError {
+/** A budget that is used up until midnight UTC; the error says how long that is. */
+function usedUpToday(
+  code: 'COST_CAP_REACHED' | 'AI_BUDGET_REACHED',
+  message: string,
+  now: Date
+): PaidCallBlockedError {
   const dayEnd = utcDayStart(now).getTime() + 86_400_000;
   const retryAfterSec = Math.max(1, Math.ceil((dayEnd - now.getTime()) / 1000));
+  return new PaidCallBlockedError(code, withRetryAfter(message, retryAfterSec), retryAfterSec);
+}
+
+function budgetRefusal(refusal: BudgetRefusal, now: Date): PaidCallBlockedError {
   const message =
     refusal === 'user'
       ? "You have used today's share of AI features."
       : `Today's AI budget for ${refusal} is used up.`;
-  return new PaidCallBlockedError(
-    'AI_BUDGET_REACHED',
-    withRetryAfter(message, retryAfterSec),
-    retryAfterSec
-  );
+  return usedUpToday('AI_BUDGET_REACHED', message, now);
 }
 
 /** Sum of ledger USD booked since midnight UTC of `now`. */
@@ -182,10 +187,7 @@ export async function assertWithinDailyCap(options: DailyCapOptions = {}): Promi
   }
   await maybeAlertCostThresholds(db, spend, now);
   if (spend >= DAILY_COST_CAP_USD) {
-    throw new PaidCallBlockedError(
-      'COST_CAP_REACHED',
-      "Today's AI budget is used up. Please try again tomorrow."
-    );
+    throw usedUpToday('COST_CAP_REACHED', "Today's AI budget is used up.", now);
   }
   // Outside the try below: an unknown flat rate is a coding error, not an outage.
   const estimateUsd = options.call

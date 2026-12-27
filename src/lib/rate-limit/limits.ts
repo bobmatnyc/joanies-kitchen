@@ -146,8 +146,9 @@ export const DEFAULT_RECIPE_TEXT_LIMIT = 10_000;
  * What members cannot use stays free for the daily crawl and admin work.
  */
 export const MEMBER_AI_BUDGET = {
-  // About 20 imports of a long recipe page, at 5 to 8 cents each.
-  perUserUsd: 1.5,
+  // About 14 imports of a typical recipe page, at 2 to 3 cents each. It must stay above the
+  // largest single reservation, 43 cents: a recipe page at `maxInputBytes`.
+  perUserUsd: 0.5,
   // With the visitors' 1 dollar this leaves 5, the budget of one daily crawl run
   // (`DEFAULT_RUN_BUDGET_USD`).
   allMembersUsd: 4,

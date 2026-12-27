@@ -11,9 +11,11 @@ import { enforceRateLimit } from '@/lib/rate-limit';
 import { getSessionUserId } from '@/lib/session-user';
 import {
   distinctIngredients,
+  TooManyIngredientsError,
+} from '@/lib/substitutions/distinct-ingredients';
+import {
   getBatchSubstitutions,
   needsAiSubstitution,
-  TooManyIngredientsError,
 } from '@/lib/substitutions/substitution-service';
 import type { SubstitutionContext, SubstitutionResult } from '@/lib/substitutions/types';
 import { toErrorMessage } from '@/lib/utils/error-handling';

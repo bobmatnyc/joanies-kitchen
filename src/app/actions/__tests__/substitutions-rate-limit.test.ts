@@ -45,7 +45,11 @@ import { estimateChatCostUsd } from '@/lib/costs/llm-usage';
 import { crawlCostEvents } from '@/lib/db/autonomous-scraper-schema';
 import { usageCounters } from '@/lib/db/usage-counters-schema';
 import { RATE_LIMITS } from '@/lib/rate-limit';
-import { MAX_SUBSTITUTION_INGREDIENTS, VISITOR_AI_BUDGET } from '@/lib/rate-limit/limits';
+import {
+  MAX_SUBSTITUTION_INGREDIENTS,
+  MEMBER_AI_BUDGET,
+  VISITOR_AI_BUDGET,
+} from '@/lib/rate-limit/limits';
 import { getBatchSubstitutions } from '@/lib/substitutions/substitution-service';
 import { getMultipleIngredientSubstitutions } from '../substitutions';
 import { createVisibilityDb } from './recipe-visibility-db';
@@ -165,12 +169,13 @@ describe('jk-T0g ingredients per call', () => {
     expect(state.create).not.toHaveBeenCalled();
   });
 
-  it('a full list fits one visitor share', async () => {
+  it('a full list fits one fresh visitor share and one fresh member share', async () => {
     await getMultipleIngredientSubstitutions([`${'long '.repeat(20)}${novel()}`], {
       recipeName: 'A recipe name '.repeat(7),
     });
     const perCall = estimateChatCostUsd('openrouter', state.create.mock.lastCall?.[0]);
     expect(perCall * MAX_SUBSTITUTION_INGREDIENTS).toBeLessThan(VISITOR_AI_BUDGET.perVisitorUsd);
+    expect(perCall * MAX_SUBSTITUTION_INGREDIENTS).toBeLessThan(MEMBER_AI_BUDGET.perUserUsd);
   });
 });
 
@@ -195,6 +200,11 @@ describe('#57 daily cap on the substitutions AI path', () => {
     const result = await getMultipleIngredientSubstitutions([novel()]);
 
     expect(providerFetch).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ success: false, errorCode: 'COST_CAP_REACHED' });
+    expect(result).toMatchObject({
+      success: false,
+      error: "Today's AI budget is used up. Try again in 12 h.",
+      errorCode: 'COST_CAP_REACHED',
+      retryAfterSec: 11 * 3600 + 59 * 60 + 30,
+    });
   });
 });

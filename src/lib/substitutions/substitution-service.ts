@@ -13,7 +13,7 @@ import { getOpenRouterClient } from '@/lib/ai/openrouter-server';
 import { renderPrompt } from '@/lib/ai/prompts';
 import { INGREDIENT_SUBSTITUTION_GENERATOR } from '@/lib/ai/prompts/ingredient-substitution';
 import { isPaidCallBlocked } from '@/lib/costs';
-import { MAX_SUBSTITUTION_INGREDIENTS } from '@/lib/rate-limit/limits';
+import { distinctIngredients } from './distinct-ingredients';
 import { STATIC_SUBSTITUTION_LIBRARY } from './static-library';
 import type { CachedSubstitution, SubstitutionContext, SubstitutionResult } from './types';
 
@@ -337,36 +337,6 @@ export async function getSubstitutions(
 /** #17: true when `getSubstitutions` would reach the paid AI path (no static or cache hit). */
 export function needsAiSubstitution(ingredient: string): boolean {
   return getStaticSubstitutions(ingredient) === null && getCachedSubstitutions(ingredient) === null;
-}
-
-/** jk-T0g: thrown before any lookup when a batch holds too many different ingredients. */
-export class TooManyIngredientsError extends Error {
-  constructor(count: number) {
-    super(
-      `Substitutions work for up to ${MAX_SUBSTITUTION_INGREDIENTS} ingredients at a time; this list has ${count}.`
-    );
-    this.name = 'TooManyIngredientsError';
-  }
-}
-
-/**
- * jk-T0g: the ingredients a batch looks up.
- *
- * Why: each one can be a paid AI call, and signed-out callers choose the list.
- * What: drops blanks and repeats (same text apart from case and spacing), keeping the
- * first spelling. Throws `TooManyIngredientsError` above `MAX_SUBSTITUTION_INGREDIENTS`.
- * Test: `src/app/actions/__tests__/substitutions-rate-limit.test.ts`
- */
-export function distinctIngredients(ingredients: string[]): string[] {
-  const distinct = new Map<string, string>();
-  for (const ingredient of ingredients) {
-    const key = ingredient?.trim().replace(/\s+/g, ' ').toLowerCase();
-    if (key && !distinct.has(key)) distinct.set(key, ingredient);
-  }
-  if (distinct.size > MAX_SUBSTITUTION_INGREDIENTS) {
-    throw new TooManyIngredientsError(distinct.size);
-  }
-  return [...distinct.values()];
 }
 
 /**

@@ -22,7 +22,7 @@ export interface PaidCallRefusal {
   success: false;
   error: string;
   errorCode: PaidCallBlockedCode;
-  /** jk-T0g: set with `AI_BUDGET_REACHED`. */
+  /** jk-T0g: set with `AI_BUDGET_REACHED` and `COST_CAP_REACHED`. */
   retryAfterSec?: number;
 }
 

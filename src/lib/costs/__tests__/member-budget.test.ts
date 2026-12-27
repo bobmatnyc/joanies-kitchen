@@ -40,6 +40,7 @@ vi.mock('@/lib/rate-limit/counter', async (importOriginal) => ({
 }));
 
 import { createVisibilityDb } from '@/app/actions/__tests__/recipe-visibility-db';
+import { MODELS } from '@/lib/ai/openrouter';
 import {
   assertWithinDailyCap,
   DAILY_COST_CAP_USD,
@@ -50,10 +51,11 @@ import {
 } from '@/lib/costs';
 import { crawlCostEvents } from '@/lib/db/autonomous-scraper-schema';
 import { usageCounters } from '@/lib/db/usage-counters-schema';
-import { MEMBER_AI_BUDGET, VISITOR_AI_BUDGET } from '@/lib/rate-limit/limits';
+import { AI_REQUEST_LIMITS, MEMBER_AI_BUDGET, VISITOR_AI_BUDGET } from '@/lib/rate-limit/limits';
 import { paidCallRefusal, refusalResponse } from '@/lib/rate-limit/refusal';
 import { estimateChatCostUsd } from '../llm-usage';
 import { reserveSpend } from '../member-budget';
+import { resolveCost } from '../tracker';
 
 const NOW = new Date('2026-12-26T18:00:00Z');
 const DAY = '2026-12-26T00:00:00Z';
@@ -105,6 +107,7 @@ it('the members and visitors parts leave a whole crawl run free', () => {
   );
   expect(DAILY_COST_CAP_USD).toBe(10);
   expect(perUserUsd).toBeLessThan(allMembersUsd);
+  expect(perUserUsd).toBe(0.5);
   expect(allVisitorsUsd).toBeLessThan(allMembersUsd);
   expect(perVisitorUsd).toBeLessThan(allVisitorsUsd);
 });
@@ -143,17 +146,17 @@ describe('a member share', () => {
     // The user is given here: vitest loads the real `next/headers`, not the mock, when a
     // module imports it several times at once, and code outside a request is not limited.
     const results = await Promise.allSettled(
-      Array.from({ length: 10 }, () => withSpendingUser('cook', () => guard(0.5)))
+      Array.from({ length: 10 }, () => withSpendingUser('cook', () => guard(0.25)))
     );
-    expect(allowed(results)).toBe(perUserUsd / 0.5);
+    expect(allowed(results)).toBe(perUserUsd / 0.25);
     expect((await counted())['user:cook']).toBe(perUserUsd);
   });
 
   it('a session and an API key of one user share it', async () => {
-    await guard(0.5);
+    await guard(0.2);
     state.userId = null;
-    await withSpendingUser('cook', () => guard(0.5));
-    expect((await counted())['user:cook']).toBe(1);
+    await withSpendingUser('cook', () => guard(0.2));
+    expect((await counted())['user:cook']).toBe(0.4);
   });
 });
 
@@ -171,9 +174,9 @@ describe('the visitors part', () => {
       );
     }
     expect(refusal).toMatchObject({ code: 'AI_BUDGET_REACHED', retryAfterSec: 6 * 3600 });
-    for (let i = 0; i < allMembersUsd; i++) {
+    for (let i = 0; i < allMembersUsd / perUserUsd; i++) {
       state.userId = `cook-${i}`;
-      await expect(guard(1), `member ${i}`).resolves.toBeDefined();
+      await expect(guard(perUserUsd), `member ${i}`).resolves.toBeDefined();
     }
     expect((refusal as Error).message).toBe(
       "Today's AI budget for visitors is used up. Try again in 6 h."
@@ -294,9 +297,9 @@ describe.each([
 describe('the members part and the reserved part', () => {
   it('parallel members cannot pass the members part together', async () => {
     const results = await Promise.allSettled(
-      Array.from({ length: 12 }, (_, i) => withSpendingUser(`cook-${i}`, () => guard(1)))
+      Array.from({ length: 12 }, (_, i) => withSpendingUser(`cook-${i}`, () => guard(perUserUsd)))
     );
-    expect(allowed(results)).toBe(allMembersUsd);
+    expect(allowed(results)).toBe(allMembersUsd / perUserUsd);
     const { all, ...users } = await counted();
     expect(all).toBe(allMembersUsd);
     // A member refused by the members part keeps an untouched share.
@@ -418,6 +421,20 @@ it('estimateChatCostUsd prices the prompt and the maximum output', () => {
   expect(usd({ messages: photo })).toBeCloseTo(0.06894, 6);
   // An unlisted model is priced as the most expensive listed one.
   expect(usd({ model: 'new/model', messages: [], max_tokens: 1000 })).toBeCloseTo(0.0165, 6);
+});
+
+it('the largest request of each member feature fits a fresh member share', () => {
+  const content = 'x'.repeat(AI_REQUEST_LIMITS.maxInputBytes);
+  const usd = (model: string, max_tokens: number) =>
+    estimateChatCostUsd('openrouter', { model, max_tokens, messages: [{ content }] });
+  const { recipeOutputTokens } = AI_REQUEST_LIMITS;
+  // Recipe import from text or a URL; a URL also holds one page scrape, 5 credits.
+  const scrape = resolveCost({ provider: 'firecrawl', operation: 'scrape', units: 5 }).usd;
+  const importUsd = usd(MODELS.CLAUDE_SONNET_4_5, recipeOutputTokens);
+  expect(importUsd).toBeCloseTo(0.4244, 4);
+  expect(importUsd + scrape).toBeLessThan(perUserUsd);
+  // Recipe generation: any model a member can choose, listed price or not.
+  for (const model of Object.values(MODELS)) expect(usd(model, 2000), model).toBeLessThan(0.35);
 });
 
 describe('every paid call site', () => {
