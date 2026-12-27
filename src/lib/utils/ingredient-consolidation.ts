@@ -369,15 +369,19 @@ function parseQuantity(qtyStr: string): number {
   return parseFloat(qtyStr);
 }
 
-/** Two items can be added when these are equal: "clove" and "cloves", "cup" and "tbsp". */
+/** One spelling for singular and plural, for comparing only: "dashes" gives "dash", "berries" "berry". */
+function singularKey(text: string): string {
+  return text
+    .replace(/ies?$/, 'y')
+    .replace(/(?<=lea|loa|hal)ves$/, 'f')
+    .replace(/(?<=o|x|z|ss|ch|sh)es$|(?<!s)s$/, '');
+}
+
+/** Two items can be added when these are equal: "dash" and "dashes", "cup" and "tbsp". */
 function additionKey(item: ShoppingListItem): string {
   const { baseUnit } = convertToBaseUnit(item.quantity, item.unit);
-  const singular = baseUnit
-    .toLowerCase()
-    .trim()
-    .replace(/(?<=x|ch)es$|s$/, '');
   // A "to taste" item is shown without a quantity, so it must not absorb a measured one.
-  return `${singular}|${item.isToTaste === true}`;
+  return `${singularKey(baseUnit.toLowerCase().trim())}|${item.isToTaste === true}`;
 }
 
 /**

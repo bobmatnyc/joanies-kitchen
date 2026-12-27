@@ -75,6 +75,14 @@ describe('consolidateShoppingListItems', () => {
       ],
       ['4 cloves garlic [r1,r2]'],
     ],
+    [
+      'dash and dashes',
+      [
+        ['1 dash bitters', 'r1'],
+        ['2 dashes bitters', 'r2'],
+      ],
+      ['3 dashes bitters [r1,r2]'],
+    ],
   ])('%s: nothing is lost in any order', (_, lines, expected) => {
     for (const order of orders(lines))
       expect(merge(order), JSON.stringify(order)).toEqual(expected);
