@@ -868,8 +868,8 @@ function validQuantity(quantity: number): number {
 /**
  * Why: one item that `ShoppingListItemSchema` rejects makes a saved list unreadable.
  * What: the merged items for both list generators. A line without an ingredient
- * name, such as "(for the sauce)", keeps its text as its own item: an empty name
- * matches every other name when merged. Blank lines are dropped.
+ * name, such as "(for the sauce)", keeps its text as its own item. Blank lines are
+ * dropped.
  * Test: `src/app/actions/__tests__/shopping-list-page.test.ts`
  */
 function buildShoppingListItems(
@@ -880,7 +880,7 @@ function buildShoppingListItems(
 
   for (const { text, recipeId, multiplier } of lines) {
     const parsed = parseIngredientString(text);
-    // The two names that `consolidateShoppingListItems` shows and compares.
+    // Empty when the line has no ingredient name, only a note or qualifiers.
     if (parsed && normalizeIngredientName(normalizeForShopping(parsed.name))) {
       named.push({
         name: parsed.name,

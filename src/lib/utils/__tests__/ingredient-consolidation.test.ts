@@ -83,8 +83,58 @@ describe('consolidateShoppingListItems', () => {
       ],
       ['3 dashes bitters [r1,r2]'],
     ],
+    [
+      'one flour and another, in cups and grams',
+      [
+        ['1 cup flour', 'r1'],
+        ['2 cups all-purpose flour', 'r2'],
+        ['100 g all-purpose flour', 'r3'],
+        ['1 cup all-purpose flour', 'r4'],
+      ],
+      ['1 cup flour [r1]', '100 g all-purpose flour [r3]', '3 cups all-purpose flour [r2,r4]'],
+    ],
   ])('%s: nothing is lost in any order', (_, lines, expected) => {
     for (const order of orders(lines))
       expect(merge(order), JSON.stringify(order)).toEqual(expected);
+  });
+
+  it.each([
+    ['butter', 'peanut butter'],
+    ['flour', 'all-purpose flour'],
+    ['onion', 'green onion'],
+    ['ginger', 'ground ginger'],
+    ['milk', 'coconut milk'],
+    ['pepper', 'bell pepper'],
+  ])('%s and %s stay two foods', (one, other) => {
+    const lines: Line[] = [
+      [`1 cup ${one}`, 'r1'],
+      [`2 cups ${other}`, 'r2'],
+    ];
+    const expected = [`1 cup ${one} [r1]`, `2 cups ${other} [r2]`];
+    for (const order of orders(lines)) expect(merge(order)).toEqual(expected);
+  });
+
+  it.each([
+    ['onion', 'onions'],
+    ['Flour', 'flour'],
+    ['tomato', 'tomatoes'],
+    ['olive', 'olives'],
+    ['apple', 'apples'],
+    ['bay leaf', 'bay leaves'],
+    ['berry', 'berries'],
+    ['cookie', 'cookies'],
+    ['onion', 'large  onion, chopped'],
+    ['onion', 'onions, large'],
+  ])('%s and %s are one food', (one, other) => {
+    const lines: Line[] = [
+      [`1 cup ${one}`, 'r1'],
+      [`2 cups ${other}`, 'r2'],
+    ];
+    for (const order of orders(lines)) {
+      const result = consolidateShoppingListItems(order.map(toItem));
+      expect(result).toHaveLength(1);
+      expect(result[0]).toMatchObject({ quantity: 3, unit: 'cups' });
+      expect([...result[0].from_recipes].sort()).toEqual(['r1', 'r2']);
+    }
   });
 });

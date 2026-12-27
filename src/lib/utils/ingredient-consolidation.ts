@@ -3,7 +3,7 @@
  *
  * Features:
  * - Unit conversion (cups ↔ tbsp, lbs ↔ oz, etc.)
- * - Fuzzy matching for ingredient names
+ * - Matching of ingredient names after clean-up
  * - Smart consolidation of similar ingredients
  * - Price estimation integration
  */
@@ -180,6 +180,34 @@ export function convertFromBaseUnit(
 // Ingredient Name Normalization
 // ============================================================================
 
+const QUALIFIERS = [
+  'fresh',
+  'frozen',
+  'organic',
+  'raw',
+  'cooked',
+  'chopped',
+  'diced',
+  'minced',
+  'sliced',
+  'grated',
+  'shredded',
+  'ground',
+  'whole',
+  'large',
+  'medium',
+  'small',
+  'extra',
+  'super',
+  'about',
+  'approximately',
+  'or to taste',
+];
+
+function removeWords(text: string, words: string[]): string {
+  return words.reduce((rest, word) => rest.replace(new RegExp(`\\b${word}\\b`, 'gi'), ''), text);
+}
+
 /**
  * Normalize ingredient name for matching
  * - Remove adjectives (fresh, organic, chopped, etc.)
@@ -190,33 +218,7 @@ export function normalizeIngredientName(name: string): string {
   let normalized = name.toLowerCase().trim();
 
   // Remove common adjectives and qualifiers
-  const removeWords = [
-    'fresh',
-    'frozen',
-    'organic',
-    'raw',
-    'cooked',
-    'chopped',
-    'diced',
-    'minced',
-    'sliced',
-    'grated',
-    'shredded',
-    'ground',
-    'whole',
-    'large',
-    'medium',
-    'small',
-    'extra',
-    'super',
-    'about',
-    'approximately',
-    'or to taste',
-  ];
-
-  for (const word of removeWords) {
-    normalized = normalized.replace(new RegExp(`\\b${word}\\b`, 'gi'), '');
-  }
+  normalized = removeWords(normalized, QUALIFIERS);
 
   // Normalize whitespace
   normalized = normalized.replace(/\s+/g, ' ').trim();
@@ -231,51 +233,6 @@ export function normalizeIngredientName(name: string): string {
   }
 
   return normalized;
-}
-
-/**
- * Calculate similarity between two ingredient names (0-1)
- * Uses Levenshtein distance
- */
-export function calculateIngredientSimilarity(name1: string, name2: string): number {
-  const norm1 = normalizeIngredientName(name1);
-  const norm2 = normalizeIngredientName(name2);
-
-  // Exact match after normalization
-  if (norm1 === norm2) return 1.0;
-
-  // Check if one contains the other
-  if (norm1.includes(norm2) || norm2.includes(norm1)) return 0.9;
-
-  // Levenshtein distance
-  const distance = levenshteinDistance(norm1, norm2);
-  const maxLength = Math.max(norm1.length, norm2.length);
-  const similarity = 1 - distance / maxLength;
-
-  return Math.max(0, similarity);
-}
-
-function levenshteinDistance(str1: string, str2: string): number {
-  const m = str1.length;
-  const n = str2.length;
-  const dp: number[][] = Array(m + 1)
-    .fill(null)
-    .map(() => Array(n + 1).fill(0));
-
-  for (let i = 0; i <= m; i++) dp[i][0] = i;
-  for (let j = 0; j <= n; j++) dp[0][j] = j;
-
-  for (let i = 1; i <= m; i++) {
-    for (let j = 1; j <= n; j++) {
-      if (str1[i - 1] === str2[j - 1]) {
-        dp[i][j] = dp[i - 1][j - 1];
-      } else {
-        dp[i][j] = Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]) + 1;
-      }
-    }
-  }
-
-  return dp[m][n];
 }
 
 // ============================================================================
@@ -384,46 +341,39 @@ function additionKey(item: ShoppingListItem): string {
   return `${singularKey(baseUnit.toLowerCase().trim())}|${item.isToTaste === true}`;
 }
 
+// Ground ginger and ginger are different foods, so "ground" stays in the compared name.
+const LIST_QUALIFIERS = QUALIFIERS.filter((word) => word !== 'ground');
+
+/** Two items are the same food when these are equal: "Onions" and "large onion". */
+function nameKey(name: string): string {
+  const cleaned = removeWords(name.toLowerCase(), LIST_QUALIFIERS)
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s,]+|[\s,]+$/g, '');
+  // A name made only of qualifiers must not equal every other such name.
+  return singularKey(cleaned || name.toLowerCase().trim());
+}
+
 /**
  * Why: a shopping list shows one line per ingredient, and must lose no quantity
- * and no recipe.
- * What: adds up items with the same name (after normalization) whose units can
- * be added, and joins their recipes and usage notes. Items with the same name
- * and other units, such as "2 cups flour" and "100 g flour", stay separate, so
- * a name can occur more than once in the result.
+ * and no recipe, and must not turn one food into another.
+ * What: adds up items whose cleaned names are equal and whose units can be
+ * added, and joins their recipes and usage notes. Everything else stays
+ * separate: "butter" and "peanut butter", and also "2 cups flour" and "100 g
+ * flour", so a name can occur more than once in the result.
  * Test: `src/lib/utils/__tests__/ingredient-consolidation.test.ts`
  */
 export function consolidateShoppingListItems(items: ShoppingListItem[]): ShoppingListItem[] {
-  const entries: Array<{
-    matchName: string;
-    addKey: string;
-    usageNotes: (string | null)[];
-    item: ShoppingListItem;
-  }> = [];
+  const entries = new Map<string, { usageNotes: (string | null)[]; item: ShoppingListItem }>();
 
   for (const item of items) {
     // Use the new normalization that handles usage notes
     const name = normalizeForShopping(item.name);
     const usageNote = extractUsageNotes(item.name);
-    const addKey = additionKey(item);
-
-    // The most similar name wins; under that name, the item it can be added to.
-    let match: (typeof entries)[number] | undefined;
-    let highestSimilarity = 0.85;
-    for (const entry of entries) {
-      const similarity = calculateIngredientSimilarity(name, entry.matchName);
-      if (similarity <= 0.85 || similarity < highestSimilarity) continue;
-      if (similarity > highestSimilarity) {
-        highestSimilarity = similarity;
-        match = undefined;
-      }
-      if (!match && entry.addKey === addKey) match = entry;
-    }
+    const key = `${nameKey(name)}|${additionKey(item)}`;
+    const match = entries.get(key);
 
     if (!match) {
-      entries.push({
-        matchName: name,
-        addKey,
+      entries.set(key, {
         usageNotes: [usageNote],
         item: { ...item, name, notes: usageNote || item.notes },
       });
@@ -446,7 +396,7 @@ export function consolidateShoppingListItems(items: ShoppingListItem[]): Shoppin
     };
   }
 
-  return entries.map((entry) => entry.item);
+  return Array.from(entries.values(), (entry) => entry.item);
 }
 
 /**
