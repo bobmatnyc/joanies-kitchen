@@ -67,12 +67,24 @@ export async function reserveSpend(
   const group = GROUPS[spender.kind];
   const userLimit = toMicros(group.perCallerUsd);
   const groupLimit = toMicros(group.totalUsd);
+  /** Never throws, so a failed refund does not replace the reason for the refusal. */
+  const refundCaller = async () => {
+    try {
+      await adjustUnits(db, USER_BUCKET, spender.key, day, -estimate);
+    } catch (error) {
+      console.error('[MemberBudget] could not refund a refused cost:', error);
+    }
+  };
 
   if (!(await reserveUnits(db, USER_BUCKET, spender.key, day, estimate, userLimit))) return 'user';
-  if (!(await reserveUnits(db, group.bucket, GROUP_KEY, day, estimate, groupLimit))) {
-    await adjustUnits(db, USER_BUCKET, spender.key, day, -estimate);
-    return group.refusal;
+  let inGroup = false;
+  try {
+    inGroup = await reserveUnits(db, group.bucket, GROUP_KEY, day, estimate, groupLimit);
+  } finally {
+    // The call will not run, whether the group had no room or its write threw.
+    if (!inGroup) await refundCaller();
   }
+  if (!inGroup) return group.refusal;
 
   let settled = false;
   return {

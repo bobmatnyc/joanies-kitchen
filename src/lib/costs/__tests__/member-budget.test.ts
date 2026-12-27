@@ -239,6 +239,58 @@ describe('the visitors part', () => {
   });
 });
 
+describe.each([
+  { kind: 'visitor', key: 'ip:203.0.113.9', group: 'visitors', total: 'visitors', userId: null },
+  { kind: 'member', key: 'user:cook', group: 'members', total: 'all', userId: 'cook' },
+])('a refused $kind call', ({ key, group, total, userId }) => {
+  /** `rule` holds for every row written while `run` runs; stored rows are not checked. */
+  async function withRule(rule: string, run: () => Promise<void>) {
+    await client.exec(
+      `ALTER TABLE usage_counters ADD CONSTRAINT test_rule CHECK (${rule}) NOT VALID;`
+    );
+    try {
+      await run();
+    } finally {
+      await client.exec('ALTER TABLE usage_counters DROP CONSTRAINT test_rule;');
+    }
+  }
+  const groupFails = `bucket <> 'ai-spend:${group}'`;
+  // The caller's count can go up from 2 cents but not back to it.
+  const refundFails = `(bucket <> 'ai-spend:user' OR count > 20000)`;
+
+  beforeEach(async () => {
+    Object.assign(state, { userId, headers: new Headers({ 'x-real-ip': '203.0.113.9' }) });
+    await (await guard(0.02)).settle(0.02);
+  });
+
+  it('leaves both counts as they were when only the group write fails', async () => {
+    await withRule(groupFails, async () => {
+      await expect(guard(0.03)).rejects.toMatchObject({ code: 'COST_GUARD_UNAVAILABLE' });
+    });
+    expect(await counted()).toEqual({ [key]: 0.02, [total]: 0.02 });
+  });
+
+  it('logs a failed refund and keeps the error of the group write', async () => {
+    await withRule(`${groupFails} AND ${refundFails}`, async () => {
+      await expect(guard(0.03)).rejects.toMatchObject({ code: 'COST_GUARD_UNAVAILABLE' });
+    });
+    const logged = (text: string) =>
+      vi.mocked(console.error).mock.calls.find(([message]) => String(message).includes(text));
+    expect(logged('could not refund')).toBeDefined();
+    // The reported error is the group write (an insert), not the refund (an update).
+    expect(String(logged('cost reservation failed')?.[1])).toContain('insert into');
+  });
+
+  it('a failed refund does not change a refusal for no room', async () => {
+    await client.query('UPDATE usage_counters SET count = 10000000 WHERE bucket = $1', [
+      `ai-spend:${group}`,
+    ]);
+    await withRule(refundFails, async () => {
+      await expect(guard(0.03)).rejects.toMatchObject({ code: 'AI_BUDGET_REACHED' });
+    });
+  });
+});
+
 describe('the members part and the reserved part', () => {
   it('parallel members cannot pass the members part together', async () => {
     const results = await Promise.allSettled(
