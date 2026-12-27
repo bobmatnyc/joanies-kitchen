@@ -115,6 +115,16 @@ export const MEMBER_LIMITS = {
       { unit: 'count', limit: 60, windowSec: HOUR_SEC },
     ],
   },
+  /** A list made from a meal or a collection, on the site or through the API. */
+  'shopping-list': {
+    label: 'new shopping lists',
+    rules: [
+      // A list for every meal of a month.
+      { unit: 'count', limit: 100, windowSec: DAY_SEC },
+      // A list every two minutes for a whole hour.
+      { unit: 'count', limit: 30, windowSec: HOUR_SEC },
+    ],
+  },
 } as const satisfies Record<string, MemberLimit>;
 
 export type MemberAction = keyof typeof MEMBER_LIMITS;

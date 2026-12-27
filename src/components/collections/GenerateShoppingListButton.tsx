@@ -34,8 +34,7 @@ export function GenerateShoppingListButton({
 
       if (result.success && result.data) {
         toast.success('Shopping list generated!');
-        // Navigate to shopping list view (we'll add this route later)
-        router.push(`/meals#shopping-list-${result.data.id}`);
+        router.push(`/shopping-lists/${result.data.id}`);
       } else {
         toast.error(result.error || 'Failed to generate shopping list');
       }

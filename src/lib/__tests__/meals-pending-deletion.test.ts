@@ -62,6 +62,7 @@ import {
 import type { RouteContext } from '@/lib/api-auth/types';
 import { users } from '@/lib/db/auth-schema';
 import * as schema from '@/lib/db/schema';
+import { usageCounters } from '@/lib/db/usage-counters-schema';
 import { userProfiles } from '@/lib/db/user-discovery-schema';
 
 const PENDING = 'user_pending';
@@ -306,6 +307,7 @@ beforeAll(async () => {
       schema.shoppingLists,
       schema.mealTemplates,
       schema.ingredients,
+      usageCounters, // new lists are counted per user
     ],
     { ...schema, userProfiles },
     { constraints: true }
@@ -320,7 +322,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  await client.exec(`DELETE FROM shopping_lists; DELETE FROM meal_recipes; DELETE FROM meals;
+  await client.exec(`DELETE FROM usage_counters; DELETE FROM shopping_lists; DELETE FROM meal_recipes; DELETE FROM meals;
     DELETE FROM meal_templates; DELETE FROM user_profiles; DELETE FROM recipes; DELETE FROM users;`);
   // LEGACY has no users row (pre-Auth.js id).
   await rows(

@@ -1,6 +1,15 @@
 'use client';
 
-import { ChefHat, FolderHeart, Heart, LogIn, LogOut, Shield, User } from 'lucide-react';
+import {
+  ChefHat,
+  FolderHeart,
+  Heart,
+  LogIn,
+  LogOut,
+  Shield,
+  ShoppingCart,
+  User,
+} from 'lucide-react';
 import Link from 'next/link';
 import { signOut } from 'next-auth/react';
 import { SignInLink } from '@/components/auth/SignInLink';
@@ -72,6 +81,9 @@ export function AuthButtons() {
         </Link>
         <Link href="/favorites" className={MENU_ITEM}>
           <Heart className="h-4 w-4" /> Favorites
+        </Link>
+        <Link href="/shopping-lists" className={MENU_ITEM}>
+          <ShoppingCart className="h-4 w-4" /> My Shopping Lists
         </Link>
         {isAdmin && (
           <Link href="/admin" className={MENU_ITEM}>

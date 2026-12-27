@@ -104,7 +104,8 @@ export const ShoppingListItemSchema = z.object({
   quantity: z.number().nonnegative('Quantity must be non-negative'),
   unit: z.string(),
   category: z.string(),
-  estimated_price: z.number().nonnegative().optional(),
+  // The v1 API stores a decimal string; coerce so such a list still opens.
+  estimated_price: z.coerce.number().nonnegative().optional(),
   checked: z.boolean(),
   from_recipes: z.array(z.string()),
   notes: z.string().optional(),
@@ -130,6 +131,19 @@ export function parseShoppingListItems(jsonString: string): ShoppingListItem[] {
       `Failed to parse shopping list items: ${error instanceof Error ? error.message : 'Unknown error'}`
     );
   }
+}
+
+/**
+ * Why: one bad stored item must not hide the rest of the list.
+ * What: the stored items at their stored positions, with null for an item that
+ * `ShoppingListItemSchema` rejects. Throws when the text is not a JSON array.
+ * Test: `src/components/meals/__tests__/ShoppingListView.test.tsx`
+ */
+export function readShoppingListItems(jsonString: string): Array<ShoppingListItem | null> {
+  return z
+    .array(z.unknown())
+    .parse(JSON.parse(jsonString))
+    .map((item) => ShoppingListItemSchema.safeParse(item).data ?? null);
 }
 
 /**

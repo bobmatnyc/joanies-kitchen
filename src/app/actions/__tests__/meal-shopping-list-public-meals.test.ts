@@ -68,6 +68,8 @@ import {
 import type { RouteContext } from '@/lib/api-auth/types';
 import { users } from '@/lib/db/auth-schema';
 import * as schema from '@/lib/db/schema';
+import { usageCounters } from '@/lib/db/usage-counters-schema';
+import { MEMBER_LIMITS } from '@/lib/rate-limit/limits';
 import { createVisibilityDb } from './recipe-visibility-db';
 
 let client: PGlite;
@@ -82,12 +84,15 @@ const allLists = () => rows('SELECT * FROM shopping_lists ORDER BY id');
 const listsOf = (userId: string) =>
   rows('SELECT * FROM shopping_lists WHERE user_id = $1 ORDER BY id', [userId]);
 
-async function generateRoute(id: string): Promise<{ status: number; body: unknown }> {
+async function generateRoute(
+  id: string
+): Promise<{ status: number; body: unknown; retryAfter?: string }> {
   const req = new NextRequest(`http://localhost/api/v1/meals/${id}/shopping-list`, {
     method: 'POST',
   });
   const res = await shoppingListPOST(req, { params: Promise.resolve({ id }) } as RouteContext);
-  return { status: res.status, body: await res.json() };
+  const retryAfter = res.headers.get('Retry-After');
+  return { status: res.status, body: await res.json(), ...(retryAfter ? { retryAfter } : {}) };
 }
 
 beforeAll(async () => {
@@ -99,6 +104,7 @@ beforeAll(async () => {
       schema.mealRecipes,
       schema.shoppingLists,
       schema.ingredients,
+      usageCounters, // new lists are counted per user
     ],
     schema,
     { constraints: true }
@@ -113,7 +119,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  await client.exec(`DELETE FROM shopping_lists; DELETE FROM meal_recipes; DELETE FROM meals;
+  await client.exec(`DELETE FROM usage_counters; DELETE FROM shopping_lists; DELETE FROM meal_recipes; DELETE FROM meals;
     DELETE FROM recipes; DELETE FROM ingredients; DELETE FROM users;`);
   await rows(
     `INSERT INTO users (id, name, email, deletion_requested_at) VALUES
@@ -262,6 +268,35 @@ describe('#225 (c) POST /api/v1/meals/:id/shopping-list', () => {
     expect(await generateShoppingList({ mealId: PUBLIC_MEAL })).toEqual(
       pendingDeletionRefusal('generate shopping lists')
     );
+    expect(await allLists()).toEqual(before);
+  });
+
+  it('answers 429 with Retry-After over the hourly limit, and writes nothing', async () => {
+    state.userId = OTHER;
+    const hourly = MEMBER_LIMITS['shopping-list'].rules[1].limit;
+    for (let i = 0; i < hourly; i++) expect((await generateRoute(PUBLIC_MEAL)).status).toBe(201);
+
+    const res = await generateRoute(PUBLIC_MEAL);
+    expect(res).toMatchObject({
+      status: 429,
+      body: { success: false, errorCode: 'RATE_LIMITED' },
+    });
+    expect(Number(res.retryAfter)).toBeGreaterThan(0);
+    expect(await listsOf(OTHER)).toHaveLength(hourly);
+  });
+
+  it('answers 503 when the count cannot be stored, and writes nothing', async () => {
+    const before = await allLists();
+    state.userId = OTHER;
+    await client.exec('ALTER TABLE usage_counters RENAME TO usage_counters_gone;');
+    try {
+      expect(await generateRoute(PUBLIC_MEAL)).toMatchObject({
+        status: 503,
+        body: { success: false, errorCode: 'LIMITER_UNAVAILABLE' },
+      });
+    } finally {
+      await client.exec('ALTER TABLE usage_counters_gone RENAME TO usage_counters;');
+    }
     expect(await allLists()).toEqual(before);
   });
 });

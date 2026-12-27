@@ -45,12 +45,17 @@ export default async function MyMealsPage({ searchParams }: PageProps) {
             Manage your personal meal plans and shopping lists
           </p>
         </div>
-        <Link href="/meals/new">
-          <Button className="bg-jk-tomato hover:bg-jk-tomato/90 text-white min-h-[44px] touch-manipulation font-ui">
-            <Plus className="w-4 h-4 mr-2" />
-            Create New Meal
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline" className="min-h-[44px] font-ui">
+            <Link href="/shopping-lists">My shopping lists</Link>
           </Button>
-        </Link>
+          <Link href="/meals/new">
+            <Button className="bg-jk-tomato hover:bg-jk-tomato/90 text-white min-h-[44px] touch-manipulation font-ui">
+              <Plus className="w-4 h-4 mr-2" />
+              Create New Meal
+            </Button>
+          </Link>
+        </div>
       </div>
 
       {/* Filter */}
