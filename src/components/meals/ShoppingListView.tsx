@@ -212,7 +212,8 @@ export function ShoppingListView({ shoppingList, standalone = false }: ShoppingL
     let problem: string | null = null;
     try {
       if (!('user_id' in shoppingList)) {
-        updateGuestShoppingList((shoppingList as ShoppingList).id, { status: 'completed' });
+        const { id } = shoppingList as ShoppingList;
+        if (!updateGuestShoppingList(id, { status: 'completed' })) problem = GUEST_LIST_GONE;
       } else {
         const result = await updateShoppingList(shoppingList.id, { status: 'completed' });
         if (!result.success) problem = reasonFor(result.error);

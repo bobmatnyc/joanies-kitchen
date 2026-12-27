@@ -18,6 +18,7 @@ vi.mock('sonner', () => ({ toast: { error: mocks.toastError, success: mocks.toas
 import type { ShoppingList } from '@/lib/db/schema';
 import {
   createGuestShoppingList,
+  deleteGuestShoppingList,
   getGuestShoppingListById,
 } from '@/lib/utils/guest-meals';
 import { ShoppingListView } from '../ShoppingListView';
@@ -147,6 +148,16 @@ describe('ShoppingListView', () => {
 
     expect(mocks.setChecked).not.toHaveBeenCalled();
     expect(JSON.parse(getGuestShoppingListById(guest.id)?.items ?? '[]')[0].checked).toBe(true);
+  });
+
+  it('a guest list that is gone from this browser is not reported as completed', async () => {
+    const guest = showGuest([item('saffron')]);
+    deleteGuestShoppingList(guest.id);
+    await userEvent.click(screen.getByRole('button', { name: 'Complete Shopping' }));
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Status not saved'));
+    expect(screen.getByText('Draft')).toBeInTheDocument();
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
   });
 
   describe('with an unreadable item in the middle', () => {
