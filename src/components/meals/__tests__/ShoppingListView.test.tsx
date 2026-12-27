@@ -3,15 +3,23 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ setChecked: vi.fn(), update: vi.fn(), toastError: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  setChecked: vi.fn(),
+  update: vi.fn(),
+  toastError: vi.fn(),
+  toastSuccess: vi.fn(),
+}));
 
 vi.mock('@/app/actions/shopping-lists', () => ({ setShoppingListItemsChecked: mocks.setChecked }));
 vi.mock('@/app/actions/meals', () => ({ updateShoppingList: mocks.update }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock('sonner', () => ({ toast: { error: mocks.toastError, success: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { error: mocks.toastError, success: mocks.toastSuccess } }));
 
 import type { ShoppingList } from '@/lib/db/schema';
-import { createGuestShoppingList, getGuestShoppingListById } from '@/lib/utils/guest-meals';
+import {
+  createGuestShoppingList,
+  getGuestShoppingListById,
+} from '@/lib/utils/guest-meals';
 import { ShoppingListView } from '../ShoppingListView';
 
 const item = (name: string, category = 'other') => ({
@@ -38,6 +46,12 @@ const listOf = (items: unknown): ShoppingList => ({
 });
 const show = (items: unknown) =>
   render(<ShoppingListView shoppingList={listOf(items)} standalone />);
+const showGuest = (items: unknown) => {
+  const { user_id: _u, created_at: _c, updated_at: _d, id: _i, ...rest } = listOf(items);
+  const guest = createGuestShoppingList(rest);
+  render(<ShoppingListView shoppingList={guest as unknown as ShoppingList} />);
+  return guest;
+};
 const box = (name: string) => screen.getByRole('checkbox', { name: new RegExp(name) });
 
 beforeEach(() => {
@@ -128,18 +142,45 @@ describe('ShoppingListView', () => {
   });
 
   it("keeps a guest's tick in this browser without calling the server", async () => {
-    const {
-      user_id: _u,
-      created_at: _c,
-      updated_at: _d,
-      id: _i,
-      ...rest
-    } = listOf([item('saffron')]);
-    const guest = createGuestShoppingList(rest);
-    render(<ShoppingListView shoppingList={guest as unknown as ShoppingList} />);
+    const guest = showGuest([item('saffron')]);
     await userEvent.click(box('saffron'));
 
     expect(mocks.setChecked).not.toHaveBeenCalled();
     expect(JSON.parse(getGuestShoppingListById(guest.id)?.items ?? '[]')[0].checked).toBe(true);
+  });
+
+  describe('with an unreadable item in the middle', () => {
+    const BAD = { name: '', quantity: null, extra: 'kept' };
+    const items = [item('saffron'), BAD, item('rosewater')];
+
+    it('shows the other items, says one is missing, and saves ticks at stored positions', async () => {
+      show(items);
+      expect(screen.getByText('0 of 2 items ticked')).toBeInTheDocument();
+      expect(screen.getByText('1 item in this list cannot be read.')).toBeInTheDocument();
+      await userEvent.click(box('rosewater'));
+      expect(mocks.setChecked).toHaveBeenLastCalledWith(
+        expect.objectContaining({ targets: [{ index: 2, name: 'rosewater' }] })
+      );
+
+      await userEvent.click(screen.getByRole('button', { name: /mark all/i }));
+      expect(mocks.setChecked).toHaveBeenLastCalledWith(
+        expect.objectContaining({ targets: [{ index: 0, name: 'saffron' }] })
+      );
+      expect(screen.getByText('2 of 2 items ticked')).toBeInTheDocument();
+    });
+
+    it("a guest's tick and completion leave the unreadable item as it was", async () => {
+      const guest = showGuest(items);
+      await userEvent.click(box('rosewater'));
+      await userEvent.click(screen.getByRole('button', { name: 'Complete Shopping' }));
+
+      const saved = getGuestShoppingListById(guest.id);
+      expect(saved?.status).toBe('completed');
+      expect(JSON.parse(saved?.items ?? '')).toEqual([
+        item('saffron'),
+        BAD,
+        { ...item('rosewater'), checked: true },
+      ]);
+    });
   });
 });

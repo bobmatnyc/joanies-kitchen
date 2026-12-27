@@ -134,6 +134,19 @@ export function parseShoppingListItems(jsonString: string): ShoppingListItem[] {
 }
 
 /**
+ * Why: one bad stored item must not hide the rest of the list.
+ * What: the stored items at their stored positions, with null for an item that
+ * `ShoppingListItemSchema` rejects. Throws when the text is not a JSON array.
+ * Test: `src/components/meals/__tests__/ShoppingListView.test.tsx`
+ */
+export function readShoppingListItems(jsonString: string): Array<ShoppingListItem | null> {
+  return z
+    .array(z.unknown())
+    .parse(JSON.parse(jsonString))
+    .map((item) => ShoppingListItemSchema.safeParse(item).data ?? null);
+}
+
+/**
  * Recipe images schema
  */
 export const RecipeImagesSchema = z.array(z.string().url()).max(6, 'Maximum 6 images allowed');

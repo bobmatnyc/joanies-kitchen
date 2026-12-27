@@ -140,8 +140,8 @@ afterAll(async () => {
 
 beforeEach(async () => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  await client.exec(`DELETE FROM usage_counters; DELETE FROM shopping_lists; DELETE FROM meals;
-    DELETE FROM collections; DELETE FROM user_suspensions; DELETE FROM users;
+  await client.exec(`DELETE FROM usage_counters; DELETE FROM shopping_lists; DELETE FROM meal_recipes;
+    DELETE FROM collection_recipes; DELETE FROM recipes; DELETE FROM meals; DELETE FROM collections; DELETE FROM user_suspensions; DELETE FROM users;
     INSERT INTO users (id, name, email) VALUES
       ('${OWNER}', 'O', 'o@x.test'), ('${OTHER}', 'T', 't@x.test');
     INSERT INTO meals (id, user_id, name, is_public) VALUES ('${MEAL}', '${OWNER}', 'Dinner', true);
@@ -268,6 +268,34 @@ describe('setShoppingListItemsChecked', () => {
     expect(await write()).toMatchObject({ success: false });
     expect(await rows('SELECT status FROM shopping_lists')).toEqual([{ status: 'draft' }]);
     expect(await stored()).toEqual([false, false]);
+  });
+});
+
+describe('a stored list with an unreadable item in the middle', () => {
+  const BAD = { name: 'cream', quantity: null, checked: false, extra: 'kept' };
+  const itemsNow = async () =>
+    JSON.parse(String((await rows('SELECT items FROM shopping_lists'))[0].items));
+
+  beforeEach(async () => {
+    await rows('UPDATE shopping_lists SET items = $1', [
+      JSON.stringify([item('flour'), BAD, item('milk')]),
+    ]);
+  });
+
+  it('shows the readable items on the page and counts them in the overview', async () => {
+    const html = renderToStaticMarkup(await openPage());
+    expect(html).toContain('flour');
+    expect(html).toContain('milk');
+    expect(html).toContain('0 of 2 items ticked');
+    expect(renderToStaticMarkup(await ShoppingListsPage())).toContain('0 of 2 items ticked');
+  });
+
+  it('a tick and a completion leave the unreadable item as it was', async () => {
+    expect(await tick([{ index: 2, name: 'milk' }])).toEqual({ success: true });
+    expect(await updateShoppingList(LIST, { status: 'completed' })).toMatchObject({
+      success: true,
+    });
+    expect(await itemsNow()).toEqual([item('flour'), BAD, { ...item('milk'), checked: true }]);
   });
 });
 

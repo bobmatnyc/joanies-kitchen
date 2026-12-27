@@ -12,7 +12,7 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import type { ShoppingList } from '@/lib/db/schema';
 import {
-  parseShoppingListItems,
+  readShoppingListItems,
   type ShoppingListItem,
   type ShoppingListStatus,
 } from '@/lib/meals/type-guards';
@@ -29,10 +29,12 @@ interface ShoppingListViewProps {
 type ItemTarget = { index: number; name: string };
 
 const NETWORK_ERROR = 'Check your connection and try again.';
+const GUEST_LIST_GONE = 'This list is no longer in this browser.';
 
-function withChecks(items: ShoppingListItem[], targets: ItemTarget[], checked: boolean) {
+/** Copies only the target items; every other item, readable or not, stays as it is. */
+function withChecks<T extends object | null>(items: T[], targets: ItemTarget[], checked: boolean) {
   const indexes = new Set(targets.map((t) => t.index));
-  return items.map((item, index) => (indexes.has(index) ? { ...item, checked } : item));
+  return items.map((item, index) => (item && indexes.has(index) ? { ...item, checked } : item));
 }
 
 /** Null when saved; otherwise the reason to show. A guest's list is kept in this browser. */
@@ -44,8 +46,8 @@ async function saveChecks(
   try {
     if (!('user_id' in list)) {
       const stored = getGuestShoppingListById((list as ShoppingList).id);
-      if (!stored) return 'This list is no longer in this browser.';
-      const items = withChecks(parseShoppingListItems(stored.items), targets, checked);
+      if (!stored) return GUEST_LIST_GONE;
+      const items = withChecks(JSON.parse(stored.items), targets, checked);
       updateGuestShoppingList(stored.id, { items: JSON.stringify(items) });
       return null;
     }
@@ -103,10 +105,10 @@ const CATEGORY_ICONS: Record<string, string> = {
   other: '📦',
 };
 
-/** The stored items, or null when they cannot be read. */
-function readItems(list: ShoppingList): ShoppingListItem[] | null {
+/** The items at their stored positions (null for an unreadable one), or null for no readable list. */
+function readItems(list: ShoppingList): Array<ShoppingListItem | null> | null {
   try {
-    return parseShoppingListItems(list.items);
+    return readShoppingListItems(list.items);
   } catch (error) {
     console.error('Failed to parse shopping list items:', error);
     return null;
@@ -123,8 +125,11 @@ export function ShoppingListView({ shoppingList, standalone = false }: ShoppingL
   const router = useRouter();
   const idPrefix = useId();
   const [stored] = useState(() => readItems(shoppingList));
-  const [items, setItems] = useState<ShoppingListItem[]>(stored ?? []);
-  const unreadable = stored === null;
+  // Indexes are stored positions, so a tick lands on the right item.
+  const [storedItems, setItems] = useState(stored ?? []);
+  const items = useMemo(() => storedItems.filter((item) => item !== null), [storedItems]);
+  const unreadableCount = storedItems.length - items.length;
+  const unreadable = stored === null || (unreadableCount > 0 && items.length === 0);
   const [status, setStatus] = useState<ShoppingListStatus>(shoppingList.status);
   const [isUpdating, setIsUpdating] = useState(false);
   const [isMarkingAll, setIsMarkingAll] = useState(false);
@@ -167,9 +172,11 @@ export function ShoppingListView({ shoppingList, standalone = false }: ShoppingL
 
   /** Returns true when every change was saved. */
   const setChecked = async (indexes: number[], checked: boolean): Promise<boolean> => {
-    const targets = indexes
-      .filter((index) => !saving.current.has(index) && items[index].checked !== checked)
-      .map((index) => ({ index, name: items[index].name }));
+    const targets = indexes.flatMap((index) => {
+      const item = storedItems[index];
+      if (!item || saving.current.has(index) || item.checked === checked) return [];
+      return [{ index, name: item.name }];
+    });
     if (targets.length === 0) return false;
 
     for (const { index } of targets) saving.current.add(index);
@@ -190,7 +197,7 @@ export function ShoppingListView({ shoppingList, standalone = false }: ShoppingL
     setIsMarkingAll(true);
     if (
       await setChecked(
-        items.map((_, index) => index),
+        storedItems.map((_, index) => index),
         true
       )
     ) {
@@ -334,7 +341,7 @@ export function ShoppingListView({ shoppingList, standalone = false }: ShoppingL
 
                 <div className="space-y-2">
                   {categoryItems.map((item) => {
-                    const globalIndex = items.indexOf(item);
+                    const globalIndex = storedItems.indexOf(item);
                     return (
                       <label
                         key={globalIndex}
@@ -416,6 +423,13 @@ export function ShoppingListView({ shoppingList, standalone = false }: ShoppingL
             );
           })}
         </div>
+
+        {unreadableCount > 0 && !unreadable && (
+          <p className="text-sm text-red-800 font-body">
+            {unreadableCount === 1 ? '1 item' : `${unreadableCount} items`} in this list cannot be
+            read.
+          </p>
+        )}
 
         {/* Empty state */}
         {unreadable && (

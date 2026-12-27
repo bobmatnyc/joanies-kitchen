@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { signInPath } from '@/lib/auth-routes';
-import { parseShoppingListItems } from '@/lib/meals/type-guards';
+import { readShoppingListItems } from '@/lib/meals/type-guards';
 import { getViewerShoppingLists } from '@/lib/meals/viewer-shopping-list';
 import { getSessionUserId } from '@/lib/session-user';
 
@@ -20,9 +20,11 @@ export const metadata: Metadata = {
 /** "2 of 9 items ticked", or null when the stored items cannot be read. */
 function progressOf(items: string): string | null {
   try {
-    const parsed = parseShoppingListItems(items);
-    if (parsed.length === 0) return 'No items';
-    return `${parsed.filter((item) => item.checked).length} of ${parsed.length} items ticked`;
+    const stored = readShoppingListItems(items);
+    if (stored.length === 0) return 'No items';
+    const readable = stored.filter((item) => item !== null);
+    if (readable.length === 0) return null;
+    return `${readable.filter((item) => item.checked).length} of ${readable.length} items ticked`;
   } catch {
     return null;
   }
