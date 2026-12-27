@@ -53,8 +53,10 @@ import { userNotSuspended } from '@/lib/suspension/check';
 import { toErrorMessage } from '@/lib/utils/error-handling';
 import {
   consolidateShoppingListItems,
+  normalizeIngredientName,
   parseIngredientString,
 } from '@/lib/utils/ingredient-consolidation';
+import { normalizeIngredientName as normalizeForShopping } from '@/lib/utils/ingredient-normalizer';
 import { ensureUniqueSlug, generateMealSlug } from '@/lib/utils/meal-slug';
 
 /**
@@ -569,44 +571,14 @@ export async function generateShoppingList(data: unknown) {
     const meal = mealResult.data;
 
     // Collect all ingredients from recipes with serving multipliers
-    const rawItems: ShoppingListItem[] = [];
-
-    for (const { mealRecipe, recipe } of meal.recipes) {
-      const ingredients = JSON.parse(recipe.ingredients);
-      const multiplier = parseFloat(mealRecipe.serving_multiplier || '1');
-
-      for (const ingredientStr of ingredients) {
-        // Parse ingredient using advanced parser
-        const parsed = parseIngredientString(ingredientStr);
-
-        if (parsed) {
-          // Apply serving multiplier
-          const adjustedQuantity = parsed.quantity * multiplier;
-
-          rawItems.push({
-            name: parsed.name,
-            quantity: adjustedQuantity,
-            unit: parsed.unit,
-            category: categorizeIngredient(parsed.name),
-            checked: false,
-            from_recipes: [recipe.id],
-          });
-        } else {
-          // Fallback for unparseable ingredients
-          rawItems.push({
-            name: ingredientStr,
-            quantity: 0,
-            unit: '',
-            category: 'other',
-            checked: false,
-            from_recipes: [recipe.id],
-          });
-        }
-      }
-    }
-
-    // Advanced consolidation with unit conversion and fuzzy matching
-    const consolidatedItems = consolidateShoppingListItems(rawItems);
+    const lines = meal.recipes.flatMap(({ mealRecipe, recipe }) =>
+      (JSON.parse(recipe.ingredients) as string[]).map((text) => ({
+        text,
+        recipeId: recipe.id,
+        multiplier: parseFloat(mealRecipe.serving_multiplier || '1'),
+      }))
+    );
+    const consolidatedItems = buildShoppingListItems(lines);
 
     // Filter out non-purchaseable ingredients
     const ingredientNames = consolidatedItems.map((item) => item.name.toLowerCase());
@@ -888,6 +860,55 @@ async function updateMealTimes(mealId: string) {
     .where(eq(meals.id, mealId));
 }
 
+/** `ShoppingListItemSchema` accepts no other quantity; "1/0" parses to Infinity. */
+function validQuantity(quantity: number): number {
+  return Number.isFinite(quantity) && quantity >= 0 ? quantity : 0;
+}
+
+/**
+ * Why: one item that `ShoppingListItemSchema` rejects makes a saved list unreadable.
+ * What: the merged items for both list generators. A line without an ingredient
+ * name, such as "(for the sauce)", keeps its text as its own item: an empty name
+ * matches every other name when merged. Blank lines are dropped.
+ * Test: `src/app/actions/__tests__/shopping-list-page.test.ts`
+ */
+function buildShoppingListItems(
+  lines: Array<{ text: string; recipeId: string; multiplier: number }>
+): ShoppingListItem[] {
+  const named: ShoppingListItem[] = [];
+  const unnamed: ShoppingListItem[] = [];
+
+  for (const { text, recipeId, multiplier } of lines) {
+    const parsed = parseIngredientString(text);
+    // The two names that `consolidateShoppingListItems` shows and compares.
+    if (parsed && normalizeIngredientName(normalizeForShopping(parsed.name))) {
+      named.push({
+        name: parsed.name,
+        // Checked before merging too, so "1/0 cup milk" does not undo "2 cups milk".
+        quantity: validQuantity(parsed.quantity * multiplier),
+        unit: parsed.unit,
+        category: categorizeIngredient(parsed.name),
+        checked: false,
+        from_recipes: [recipeId],
+      });
+    } else if (text.trim()) {
+      unnamed.push({
+        name: text.trim(),
+        quantity: 0,
+        unit: '',
+        category: 'other',
+        checked: false,
+        from_recipes: [recipeId],
+      });
+    }
+  }
+
+  return [...consolidateShoppingListItems(named), ...unnamed].map((item) => ({
+    ...item,
+    quantity: validQuantity(item.quantity),
+  }));
+}
+
 /**
  * Categorize ingredient for shopping list
  */
@@ -1060,40 +1081,14 @@ export async function generateShoppingListFromCollection(data: unknown) {
     }
 
     // Collect all ingredients from all recipes in collection
-    const rawItems: ShoppingListItem[] = [];
-
-    for (const recipe of collection.recipes) {
-      const ingredients = JSON.parse(recipe.ingredients);
-
-      for (const ingredientStr of ingredients) {
-        // Parse ingredient using advanced parser
-        const parsed = parseIngredientString(ingredientStr);
-
-        if (parsed) {
-          rawItems.push({
-            name: parsed.name,
-            quantity: parsed.quantity,
-            unit: parsed.unit,
-            category: categorizeIngredient(parsed.name),
-            checked: false,
-            from_recipes: [recipe.id],
-          });
-        } else {
-          // Fallback for unparseable ingredients
-          rawItems.push({
-            name: ingredientStr,
-            quantity: 0,
-            unit: '',
-            category: 'other',
-            checked: false,
-            from_recipes: [recipe.id],
-          });
-        }
-      }
-    }
-
-    // Advanced consolidation with unit conversion and fuzzy matching
-    const consolidatedItems = consolidateShoppingListItems(rawItems);
+    const lines = collection.recipes.flatMap((recipe) =>
+      (JSON.parse(recipe.ingredients) as string[]).map((text) => ({
+        text,
+        recipeId: recipe.id,
+        multiplier: 1,
+      }))
+    );
+    const consolidatedItems = buildShoppingListItems(lines);
 
     // Filter out non-purchaseable ingredients
     const ingredientNames = consolidatedItems.map((item) => item.name.toLowerCase());

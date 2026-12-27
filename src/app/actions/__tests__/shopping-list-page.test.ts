@@ -58,6 +58,7 @@ import { users } from '@/lib/db/auth-schema';
 import * as schema from '@/lib/db/schema';
 import { usageCounters } from '@/lib/db/usage-counters-schema';
 import { collectionRecipes, collections } from '@/lib/db/user-discovery-schema';
+import { parseShoppingListItems } from '@/lib/meals/type-guards';
 import { MEMBER_LIMITS } from '@/lib/rate-limit/limits';
 import { createVisibilityDb } from './recipe-visibility-db';
 
@@ -67,6 +68,7 @@ const LIST = 'cccccccc-0000-4000-8000-000000000001';
 const MISSING = 'cccccccc-0000-4000-8000-000000000009';
 const MEAL = '22222222-0000-4000-8000-000000000001';
 const COLLECTION = '33333333-0000-4000-8000-000000000001';
+const RECIPE = 'bbbbbbbb-0000-4000-8000-000000000001';
 const FLOUR = { index: 0, name: 'flour' };
 const MILK = { index: 1, name: 'milk' };
 
@@ -92,6 +94,18 @@ const tick = (targets = [FLOUR], checked = true) =>
 const suspend = (userId: string) =>
   client.exec(`INSERT INTO user_suspensions (id, suspended_user_id, reason, suspended_at, suspended_by)
     VALUES ('s1', '${userId}', 'spam', now(), 'admin')`);
+
+/** Puts one recipe with these ingredient lines in the meal and in the collection. */
+const cookWith = async (lines: string[]) => {
+  await rows(
+    `INSERT INTO recipes (id, user_id, name, ingredients, instructions, is_public, moderation_status)
+     VALUES ($1, $2, 'Soup', $3, '[]', true, 'approved')`,
+    [RECIPE, OWNER, JSON.stringify(lines)]
+  );
+  await client.exec(`INSERT INTO meal_recipes (meal_id, recipe_id, course_category, display_order)
+      VALUES ('${MEAL}', '${RECIPE}', 'main', 0);
+    INSERT INTO collection_recipes (collection_id, recipe_id) VALUES ('${COLLECTION}', '${RECIPE}');`);
+};
 
 beforeAll(async () => {
   const tables = { ...schema, users, usageCounters, collections, collectionRecipes };
@@ -324,5 +338,37 @@ describe.each([
     await suspend(OWNER);
     expect(await generate()).toMatchObject({ success: false });
     expect(await rows('SELECT count(*)::int AS n FROM shopping_lists')).toEqual([{ n: 1 }]);
+  });
+
+  it('can be read when lines have no name or an impossible quantity', async () => {
+    await cookWith([
+      'salt',
+      '(for the sauce)',
+      '1/0 cup milk',
+      '2 cups milk',
+      'to taste',
+      '1 cup (optional)',
+      ' ',
+    ]);
+    const result = await generate();
+    if (!result.success || !('data' in result) || !result.data) throw new Error('no list made');
+
+    const items = parseShoppingListItems(String(result.data.items));
+    expect(items.map(({ name, quantity, unit }) => [name, quantity, unit])).toEqual([
+      ['salt', 0, ''],
+      ['milk', 2, 'cups'],
+      ['(for the sauce)', 0, ''],
+      ['to taste', 0, ''],
+      ['1 cup (optional)', 0, ''],
+    ]);
+  });
+
+  it('stores quantity 0 for "1/0 cup milk"', async () => {
+    await cookWith(['1/0 cup milk']);
+    const result = await generate();
+    if (!result.success || !('data' in result) || !result.data) throw new Error('no list made');
+    expect(parseShoppingListItems(String(result.data.items))).toMatchObject([
+      { name: 'milk', quantity: 0, unit: 'cup' },
+    ]);
   });
 });
