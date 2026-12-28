@@ -65,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **auth**: keep a user signed out after sign-out. A session now uses two cookies, `authjs.session-id` and `authjs.session-token.<id>`. It still lasts 7 days from the last visit, and now ends 400 days after sign-in at the latest. Everyone who is signed in at the release signs in once more. The privacy page names both cookies. No migration (#22)
 - **recipes**: a very long word in a recipe's name wraps on recipe cards instead of being cut off
 - **auth**: a suspended user who comments from a page that was already open reads "This account is suspended." instead of "Authentication required"
 - **recipes**: a long web address in a recipe's title, description, ingredients, steps, notes or source line now wraps on phones instead of pushing the text past the screen edge

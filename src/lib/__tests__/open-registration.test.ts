@@ -9,13 +9,9 @@
  * production unique constraints. This cannot prove what real Google sends.
  */
 
-import { generateKeyPairSync, sign } from 'node:crypto';
 import type { PGlite } from '@electric-sql/pglite';
-import { NextRequest } from 'next/server';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const ORIGIN = 'http://localhost:3002';
-const CLIENT_ID = 'simulated-client';
 const RECIPE = 'aaaaaaaa-0000-4000-8000-00000000000a';
 
 const state = vi.hoisted(() => ({
@@ -36,124 +32,14 @@ vi.mock('@/lib/session-user', () => ({
 
 import { createVisibilityDb } from '@/app/actions/__tests__/recipe-visibility-db';
 import { addFavorite, getUserFavorites } from '@/app/actions/favorites';
-import { GET, POST } from '@/app/api/auth/[...nextauth]/route';
 import { accounts, users } from '@/lib/db/auth-schema';
 import * as schema from '@/lib/db/schema';
 import { favorites, userProfiles } from '@/lib/db/user-discovery-schema';
 import { liftSuspension, suspendUser } from '@/lib/suspension';
-
-interface Identity {
-  sub: string;
-  email: string;
-  email_verified?: unknown;
-  name?: string;
-  [claim: string]: unknown;
-}
-const ANA: Identity = {
-  sub: 'google-ana',
-  email: 'ana@example.test',
-  email_verified: true,
-  name: 'Ana Test',
-  picture: 'https://example.test/ana.png',
-};
+import { ANA, Browser, CLIENT_ID, type Identity, simulatedGoogleFetch } from './simulated-google';
 
 let client: PGlite;
 let db: Awaited<ReturnType<typeof createVisibilityDb>>['db'];
-const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-const identities = new Map<string, Identity>();
-
-function simulatedIdToken(identity: Identity): string {
-  const now = Math.floor(Date.now() / 1000);
-  const encode = (v: object) => Buffer.from(JSON.stringify(v)).toString('base64url');
-  const body = `${encode({ alg: 'RS256', kid: 'k1' })}.${encode({
-    iss: 'https://accounts.google.com',
-    aud: CLIENT_ID,
-    iat: now,
-    exp: now + 600,
-    ...identity,
-  })}`;
-  return `${body}.${sign('RSA-SHA256', Buffer.from(body), privateKey).toString('base64url')}`;
-}
-
-async function simulatedGoogleFetch(input: RequestInfo | URL, init?: RequestInit) {
-  const url = input instanceof Request ? input.url : String(input);
-  if (url.endsWith('/.well-known/openid-configuration')) {
-    return Response.json({
-      issuer: 'https://accounts.google.com',
-      authorization_endpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
-      token_endpoint: 'https://oauth2.googleapis.com/token',
-      userinfo_endpoint: 'https://openidconnect.googleapis.com/v1/userinfo',
-      jwks_uri: 'https://www.googleapis.com/oauth2/v3/certs',
-      code_challenge_methods_supported: ['S256'],
-    });
-  }
-  if (url === 'https://www.googleapis.com/oauth2/v3/certs') {
-    return Response.json({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'k1' }] });
-  }
-  if (url === 'https://oauth2.googleapis.com/token') {
-    const code = new URLSearchParams(String(init?.body)).get('code') ?? '';
-    const identity = identities.get(code);
-    if (!identity) return Response.json({ error: 'invalid_grant' }, { status: 400 });
-    return Response.json({
-      access_token: 'simulated-access',
-      token_type: 'Bearer',
-      expires_in: 600,
-      scope: 'openid email profile',
-      id_token: simulatedIdToken(identity),
-    });
-  }
-  throw new Error(`Unexpected request in the Google simulation: ${url}`);
-}
-
-/** A browser: keeps cookies between requests to the real /api/auth handlers. */
-class Browser {
-  private cookies = new Map<string, string>();
-
-  async request(path: string, form?: Record<string, unknown>) {
-    const cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
-    const response = await (form ? POST : GET)(
-      new NextRequest(`${ORIGIN}${path}`, {
-        method: form ? 'POST' : 'GET',
-        headers: { cookie, host: 'localhost:3002', 'content-type': 'application/json' },
-        body: form && JSON.stringify(form),
-      })
-    );
-    for (const line of response.headers.getSetCookie()) {
-      const [pair] = line.split(';');
-      const at = pair.indexOf('=');
-      const [name, value] = [pair.slice(0, at), pair.slice(at + 1)];
-      if (value === '' || /max-age=0/i.test(line)) this.cookies.delete(name);
-      else this.cookies.set(name, value);
-    }
-    return response;
-  }
-
-  async csrf(): Promise<string> {
-    return (await (await this.request('/api/auth/csrf')).json()).csrfToken;
-  }
-
-  /** Runs the whole simulated Google sign-in; returns where the browser ends up. */
-  async signIn(identity: Identity, callbackUrl = '/'): Promise<string> {
-    const code = `code-${identities.size}`;
-    identities.set(code, identity);
-    const start = await this.request('/api/auth/signin/google', {
-      csrfToken: await this.csrf(),
-      callbackUrl,
-    });
-    const google = new URL(start.headers.get('location') ?? '');
-    expect(google.origin).toBe('https://accounts.google.com');
-    const query = new URLSearchParams({ code });
-    const returned = google.searchParams.get('state');
-    if (returned) query.set('state', returned);
-    const end = await this.request(`/api/auth/callback/google?${query}`);
-    return (end.headers.get('location') ?? '').replace(ORIGIN, '');
-  }
-
-  async session() {
-    return (await this.request('/api/auth/session')).json();
-  }
-}
-
 const count = async (table: string) =>
   (await client.query<{ n: number }>(`SELECT count(*)::int AS n FROM "${table}"`)).rows[0].n;
 
@@ -232,7 +118,7 @@ describe('first and returning sign-in (simulated Google)', () => {
     const browser = new Browser();
     await browser.signIn(ANA);
     expect(await browser.session()).not.toBeNull();
-    await browser.request('/api/auth/signout', { csrfToken: await browser.csrf() });
+    await browser.signOut();
     expect(await browser.session()).toBeNull();
   });
 

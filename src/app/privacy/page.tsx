@@ -90,8 +90,10 @@ export default function PrivacyPage() {
       <LegalSection title="Cookies and browser storage">
         <ul className="list-disc pl-6 space-y-1">
           <li>
-            <strong>Session cookie</strong> (<code>authjs.session-token</code>): an encrypted token
-            that keeps you signed in for up to 7 days.
+            <strong>Session cookies</strong> (<code>authjs.session-token</code> and{' '}
+            <code>authjs.session-id</code>): an encrypted token and a random number that together
+            keep you signed in, for up to 7 days after your last visit and at most 400 days after
+            you signed in. Signing out ends the session in this browser.
           </li>
           <li>
             <strong>Sign-in security cookies</strong> (<code>authjs.csrf-token</code>,{' '}

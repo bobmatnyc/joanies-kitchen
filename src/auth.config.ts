@@ -36,6 +36,7 @@ export const authConfig = {
   },
   session: {
     strategy: 'jwt',
+    // Counted from the last visit; `@/lib/session-cookies` ends it 400 days after sign-in.
     maxAge: 7 * 24 * 60 * 60,
   },
   callbacks: {

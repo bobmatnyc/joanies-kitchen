@@ -127,7 +127,7 @@ curl -H "Authorization: Basic dXNlcm5hbWU6cGFzc3dvcmQ=" \
 
 ```bash
 # No special headers needed - uses cookies
-curl --cookie "authjs.session-token=..." \
+curl --cookie "authjs.session-id=<id>; authjs.session-token.<id>=..." \
      https://api.example.com/api/recipes
 ```
 

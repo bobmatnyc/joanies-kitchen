@@ -146,7 +146,7 @@ const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
 
 ```bash
 curl -X POST https://your-domain.com/api/upload \
-  -H "Cookie: authjs.session-token=your-session-token" \
+  -H "Cookie: authjs.session-id=<id>; authjs.session-token.<id>=your-session-token" \
   -F "file=@/path/to/image.jpg"
 ```
 
