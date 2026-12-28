@@ -331,6 +331,7 @@ describe('which responses begin and end a session', () => {
   });
 
   it('is not signed out by a sign-in that is started and given up', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
     const browser = new Browser();
     const csrfToken = await browser.csrf();
     const start = () =>
@@ -345,6 +346,8 @@ describe('which responses begin and end a session', () => {
     await browser.signIn(ANA);
     browser.receive(before);
     expect((await acceptedAs(browser)).email).toBe(ANA.email);
+    // Later than a started sign-in lasts, so only the session itself protects its id.
+    vi.setSystemTime(Date.now() + 20 * 60_000);
     browser.receive(await start());
     await signInAction(browser, 'google');
     expect((await acceptedAs(browser)).email).toBe(ANA.email);
