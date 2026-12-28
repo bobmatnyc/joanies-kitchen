@@ -24,6 +24,8 @@ const ID_FORMAT = /^[0-9a-f]{40}$/;
 const MAX_AGE = 400 * 24 * 60 * 60;
 /** Auth.js accepts the answer to a started sign-in for 15 minutes. */
 const SIGN_IN_AGE = 15 * 60;
+/** Older ids without a token are removed. A reused id can complete a sign-in for 30 minutes. */
+const GIVEN_UP_AGE = 60 * 60;
 /** Clocks of two servers may differ by this many seconds. */
 const CLOCK_SKEW = 60;
 
@@ -86,7 +88,7 @@ export function sessionCookies(cookies: CookieReader, headers: Headers) {
  * Why: the id must exist before the sign-in is answered, so that a sign-out can end it.
  * What: the cookies to set when a sign-in starts. Someone who has a session keeps it, so
  * a sign-in that is given up signs nobody out. A sign-in already under way keeps its id.
- * Ids left by older sign-ins that were given up are removed.
+ * Ids of sign-ins that can no longer complete are removed.
  * Test: `src/lib/__tests__/sign-out-stays-out.test.ts`
  */
 export function startSignIn(cookies: CookieReader, headers: Headers): IdCookie[] {
@@ -95,7 +97,9 @@ export function startSignIn(cookies: CookieReader, headers: Headers): IdCookie[]
   if (ids.some((s) => s.hasToken && isUsable(s))) return [];
 
   const underWay = ids.find((s) => isUsable(s) && s.age < SIGN_IN_AGE);
-  const left = ids.filter((s) => s !== underWay).map((s) => idCookie(s.id, secure, 0));
+  const left = ids
+    .filter((s) => s.age > GIVEN_UP_AGE || !isUsable(s))
+    .map((s) => idCookie(s.id, secure, 0));
   if (underWay) return left;
   const id = now().toString(16).padStart(8, '0') + crypto.randomUUID().replaceAll('-', '');
   return [...left, idCookie(id, secure)];
@@ -112,11 +116,11 @@ function addCookies(response: Response, cookies: IdCookie[]): Response {
 }
 
 /**
- * True when Auth.js carried out a sign-out. When it refuses one (no valid CSRF token), it
- * sets no cookie and redirects to the sign-in page with an error, or, for a caller that
- * wants JSON, sends no Location header.
+ * True when Auth.js carried out a sign-in start or a sign-out. When it refuses or fails,
+ * it sets no cookie and redirects to the sign-in page with an error, or, for a caller that
+ * wants JSON, sends no Location header. The headers of that redirect cannot be changed.
  */
-function signedOut(response: Response, req: NextRequest): boolean {
+function isDone(response: Response, req: NextRequest): boolean {
   const location = response.headers.get('location');
   if (!location) return false;
   const { pathname, searchParams } = new URL(location, req.url);
@@ -128,8 +132,9 @@ function signedOut(response: Response, req: NextRequest): boolean {
  * Why: only a sign-in may begin a session and only a sign-out may end it.
  * What: runs an Auth.js route handler and adds the id cookies to its response: a new id
  * when a sign-in starts, and the removal of every id the request sent when a sign-out was
- * carried out. A sign-in answer for a browser without an id is refused. Next passes `req`
- * as a Proxy, which must not be copied (it throws from Node 24).
+ * carried out. A refused or failed request gets the Auth.js answer unchanged. A sign-in
+ * answer for a browser without an id is refused. Next passes `req` as a Proxy, which must
+ * not be copied (it throws from Node 24).
  * Test: `src/lib/__tests__/sign-out-stays-out.test.ts`
  */
 export async function withSessionId(
@@ -143,9 +148,9 @@ export async function withSessionId(
   }
 
   const response = await handler(req);
-  if (req.method !== 'POST') return response;
+  if (req.method !== 'POST' || !isDone(response, req)) return response;
   if (action === 'signin') return addCookies(response, startSignIn(req.cookies, req.headers));
-  if (action === 'signout' && signedOut(response, req)) {
+  if (action === 'signout') {
     const secure = isSecure(req.headers);
     const ids = readIds(req.cookies, secure);
     return addCookies(

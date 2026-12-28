@@ -355,17 +355,89 @@ describe('which responses begin and end a session', () => {
     expect(await acceptedAs(browser)).toEqual(SIGNED_OUT);
   });
 
+  const idsOf = (browser: Browser) =>
+    browser.cookieNames().filter((name) => name.includes('session-id'));
+
   it('removes the ids of sign-ins that were given up long ago', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
     const browser = new Browser();
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 12; i++) {
       await signInAction(browser, 'google');
-      expect(browser.cookieNames().filter((name) => name.includes('session-id'))).toHaveLength(1);
+      // Made 0, 20, 40 and 60 minutes ago.
+      expect(idsOf(browser).length).toBeLessThanOrEqual(4);
       vi.setSystemTime(Date.now() + 20 * 60_000);
     }
+    vi.setSystemTime(Date.now() + 60 * 60_000);
+    await signInAction(browser, 'google');
+    expect(idsOf(browser)).toHaveLength(1);
     expect(await browser.signIn(ANA)).toBe('/');
     expect((await acceptedAs(browser)).email).toBe(ANA.email);
   });
+
+  it('keeps the id of a restarted sign-in when another tab starts one later', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+    const browser = new Browser();
+    const begin = Date.now();
+    const minute = (n: number) => vi.setSystemTime(begin + n * 60_000);
+    await browser.startSignIn(ANA);
+    minute(14);
+    const callback = await browser.startSignIn(ANA);
+    minute(16);
+    const csrfToken = await browser.csrf();
+    const slow = await callRoute(
+      browser.build('/api/auth/signin/google', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ csrfToken, callbackUrl: '/' }),
+      })
+    );
+    minute(17);
+    await browser.request(callback);
+    expect((await acceptedAs(browser)).email).toBe(ANA.email);
+    browser.receive(slow);
+    expect((await acceptedAs(browser)).email).toBe(ANA.email);
+  });
+
+  it.each([
+    ['a redirect, without a CSRF token', {}, {}],
+    ['a redirect, with a wrong CSRF token', {}, { csrfToken: 'wrong' }],
+    ['JSON, without a CSRF token', { 'x-auth-return-redirect': '1' }, {}],
+    ['JSON, with a wrong CSRF token', { 'x-auth-return-redirect': '1' }, { csrfToken: 'wrong' }],
+  ])('passes on a refused start and sets no id: %s', async (_label, headers, form) => {
+    const browser = new Browser();
+    await browser.csrf();
+    const response = await callRoute(
+      browser.build('/api/auth/signin/google', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...headers },
+        body: JSON.stringify(form),
+      })
+    );
+    const isJson = 'x-auth-return-redirect' in headers;
+    expect(response.status).toBe(isJson ? 200 : 302);
+    const to = isJson ? (await response.json()).url : response.headers.get('location');
+    expect(to).toBe(`${browser.origin}/sign-in?error=MissingCSRF`);
+    expect(response.headers.getSetCookie()).toEqual([]);
+  });
+
+  it.each([[{}], [{ 'x-auth-return-redirect': '1' }]])(
+    'passes on a start that failed at Google and sets no id: %o',
+    async (headers) => {
+      const browser = new Browser();
+      const csrfToken = await browser.csrf();
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('unreachable')));
+      const response = await callRoute(
+        browser.build('/api/auth/signin/google', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...headers } as HeadersInit,
+          body: JSON.stringify({ csrfToken, callbackUrl: '/' }),
+        })
+      );
+      const to = response.headers.get('location') ?? (await response.json()).url;
+      expect(to).toContain('/sign-in?error=');
+      expect(response.headers.getSetCookie()).toEqual([]);
+    }
+  );
 
   it('keeps the session when a local-staging sign-in fails', async () => {
     vi.stubEnv('LOCAL_STAGING_AUTH_BYPASS', '1');

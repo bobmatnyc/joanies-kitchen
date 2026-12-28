@@ -166,8 +166,8 @@ export class Browser {
     return (await (await this.request('/api/auth/csrf')).json()).csrfToken;
   }
 
-  /** Runs the whole simulated Google sign-in; returns where the browser ends up. */
-  async signIn(identity: Identity, callbackUrl = '/'): Promise<string> {
+  /** Starts a sign-in; returns the callback path that Google sends the browser to. */
+  async startSignIn(identity: Identity, callbackUrl = '/'): Promise<string> {
     const code = `code-${identities.size}`;
     identities.set(code, identity);
     const start = await this.request('/api/auth/signin/google', {
@@ -179,7 +179,12 @@ export class Browser {
     const query = new URLSearchParams({ code });
     const returned = google.searchParams.get('state');
     if (returned) query.set('state', returned);
-    const end = await this.request(`/api/auth/callback/google?${query}`);
+    return `/api/auth/callback/google?${query}`;
+  }
+
+  /** Runs the whole simulated Google sign-in; returns where the browser ends up. */
+  async signIn(identity: Identity, callbackUrl = '/'): Promise<string> {
+    const end = await this.request(await this.startSignIn(identity, callbackUrl));
     return (end.headers.get('location') ?? '').replace(this.origin, '');
   }
 
