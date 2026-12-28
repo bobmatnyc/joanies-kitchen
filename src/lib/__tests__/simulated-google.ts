@@ -73,6 +73,23 @@ export async function simulatedGoogleFetch(input: RequestInfo | URL, init?: Requ
   throw new Error(`Unexpected request in the Google simulation: ${url}`);
 }
 
+/**
+ * A request as Next gives it to a route handler: a Proxy (`proxyNextRequest` in
+ * next/dist/server/route-modules/app-route/module.js), not a plain NextRequest.
+ */
+export function asRouteRequest(request: NextRequest): NextRequest {
+  return new Proxy(request, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
+/** Runs the real /api/auth handler for this request. */
+export const callRoute = (request: NextRequest): Promise<Response> =>
+  (request.method === 'POST' ? POST : GET)(asRouteRequest(request));
+
 /** A browser: keeps cookies between requests to the real /api/auth handlers. */
 export class Browser {
   private cookies = new Map<string, { value: string; expires: number }>();
@@ -99,12 +116,28 @@ export class Browser {
     return [...this.cookies].filter(([, c]) => c.expires > Date.now()).map(([name]) => name);
   }
 
+  /** Deletes the cookies whose name matches. */
+  drop(name: RegExp): void {
+    for (const key of [...this.cookies.keys()]) if (name.test(key)) this.cookies.delete(key);
+  }
+
+  /** Gives `other` the values of these cookies, without their expiry dates. */
+  copyTo(other: Browser): void {
+    for (const name of this.cookieNames()) {
+      const value = this.cookies.get(name)?.value ?? '';
+      other.cookies.set(name, { value, expires: Infinity });
+    }
+  }
+
   /** What a browser does when a response arrives, however late that is. */
   receive(response: Response): void {
     for (const line of response.headers.getSetCookie()) {
       const [pair] = line.split(';');
       const at = pair.indexOf('=');
       const [name, value] = [pair.slice(0, at), pair.slice(at + 1)];
+      // As a browser does: such a name needs these attributes, or the cookie is refused.
+      if (/^__(Secure|Host)-/.test(name) && !/; secure/i.test(line)) continue;
+      if (name.startsWith('__Host-') && !/; path=\/(;|$)/i.test(line)) continue;
       const maxAge = /max-age=(-?\d+)/i.exec(line)?.[1];
       const until = /expires=([^;]+)/i.exec(line)?.[1];
       const expires = maxAge
@@ -118,7 +151,7 @@ export class Browser {
   }
 
   async request(path: string, form?: Record<string, unknown>) {
-    const response = await (form ? POST : GET)(
+    const response = await callRoute(
       this.build(path, {
         method: form ? 'POST' : 'GET',
         headers: { 'content-type': 'application/json' },

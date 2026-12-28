@@ -32,14 +32,17 @@ vi.mock('next/headers', () => ({
   cookies: async () => ({
     get: (name: string) =>
       state.written.findLast((c) => c.name === name) ?? state.request?.cookies.get(name),
-    getAll: () => state.request?.cookies.getAll(),
+    getAll: () => {
+      const all = new Map(state.request?.cookies.getAll().map((c) => [c.name, c]));
+      for (const cookie of state.written) all.set(cookie.name, cookie);
+      return [...all.values()];
+    },
     set: (name: string, value: string, options?: { maxAge?: number }) =>
       state.written.push({ name, value, maxAge: options?.maxAge }),
   }),
 }));
 
 import { createVisibilityDb } from '@/app/actions/__tests__/recipe-visibility-db';
-import { GET, POST } from '@/app/api/auth/[...nextauth]/route';
 import { signIn } from '@/auth';
 import { accounts, users } from '@/lib/db/auth-schema';
 import * as schema from '@/lib/db/schema';
@@ -48,7 +51,7 @@ import { LOCAL_STAGING_PROVIDER_ID } from '@/lib/local-staging-auth';
 import { getSessionUserId } from '@/lib/session-user';
 import { suspendUser } from '@/lib/suspension';
 import middleware from '@/middleware';
-import { ANA, Browser, CLIENT_ID, simulatedGoogleFetch } from './simulated-google';
+import { ANA, Browser, CLIENT_ID, callRoute, simulatedGoogleFetch } from './simulated-google';
 
 const BO = { ...ANA, sub: 'google-bo', email: 'bo@example.test', name: 'Bo Test' };
 const DAY = 24 * 60 * 60 * 1000;
@@ -98,11 +101,11 @@ const IN_FLIGHT: Record<string, (browser: Browser) => Promise<Response>> = {
     ).response,
   'a route handler': async (b) => (await answer(b.build('/api/recipes'))).response,
   'GET /api/auth/session': async (b) => {
-    return GET(b.build('/api/auth/session'));
+    return callRoute(b.build('/api/auth/session'));
   },
   'POST /api/auth/session': async (b) => {
     const csrfToken = await b.csrf();
-    return POST(
+    return callRoute(
       b.build('/api/auth/session', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -194,7 +197,7 @@ describe('a completed sign-out', () => {
   it('holds over https, with the cookie names of a secure site', async () => {
     const browser = await signedInBrowser(ANA, 'https://kitchen.example.test');
     expect(browser.cookieNames().filter((n) => n.includes('session'))).toSatisfy(
-      (names: string[]) => names.every((name) => name.startsWith('__Secure-'))
+      (names: string[]) => names.every((name) => /^__(Secure|Host)-/.test(name))
     );
     const late = (await answer(browser.build('/recipes/new'))).response;
     expect(sets(late).filter((l) => TOKEN.test(l) && !/; Secure/i.test(l))).toEqual([]);
@@ -230,6 +233,168 @@ describe('a completed sign-out', () => {
     const browser = await signedInBrowser();
     await browser.request('/api/auth/signout', { csrfToken: 'wrong' });
     expect(await acceptedAs(browser)).toMatchObject({ page: 'open', email: ANA.email });
+  });
+});
+
+/** Runs `fn`, and holds back the response that carries the session token. */
+async function holdingToken(browser: Browser, fn: () => Promise<unknown>): Promise<Response> {
+  const held: Response[] = [];
+  const receive = vi.spyOn(browser, 'receive').mockImplementation((response) => {
+    if (sets(response).some((line) => TOKEN.test(line))) held.push(response);
+    else Browser.prototype.receive.call(browser, response);
+  });
+  await fn();
+  receive.mockRestore();
+  expect(held).toHaveLength(1);
+  return held[0];
+}
+
+/** Runs `signIn` as the sign-in page's server action; the browser gets its cookies. */
+async function signInAction(browser: Browser, provider: string) {
+  await serve(browser.build('/sign-in', { method: 'POST', body: '' }), async () => {
+    await signIn(provider, { redirect: false, redirectTo: '/' }).catch(() => undefined);
+    const headers = new Headers();
+    for (const { name, value } of state.written) headers.append('set-cookie', `${name}=${value}`);
+    browser.receive(new Response(null, { headers }));
+  });
+}
+
+describe('which responses begin and end a session', () => {
+  const SITE = 'https://kitchen.example.test';
+
+  it('completes a sign-in behind AUTH_URL, with the request as Next passes it', async () => {
+    vi.stubEnv('AUTH_URL', SITE);
+    const browser = await signedInBrowser(ANA, SITE);
+    await browser.signOut();
+    expect(await acceptedAs(browser)).toEqual(SIGNED_OUT);
+  });
+
+  it('refuses on https the cookies that http allows', async () => {
+    const [http, https] = [await signedInBrowser(BO), new Browser(SITE)];
+    http.copyTo(https);
+    expect(await acceptedAs(https)).toEqual(SIGNED_OUT);
+  });
+
+  it('ends the session also when the token cookie is already gone', async () => {
+    const browser = await signedInBrowser();
+    const late = (await answer(browser.build('/recipes/new'))).response;
+    browser.drop(TOKEN);
+    await browser.signOut();
+    browser.receive(late);
+    expect(await acceptedAs(browser)).toEqual(SIGNED_OUT);
+  });
+
+  it('keeps the session when that sign-out has no CSRF token', async () => {
+    const browser = await signedInBrowser();
+    const late = (await answer(browser.build('/recipes/new'))).response;
+    browser.drop(TOKEN);
+    for (const headers of [{}, { 'x-auth-return-redirect': '1' }] as HeadersInit[]) {
+      const init = { method: 'POST', headers, body: '' };
+      browser.receive(await callRoute(browser.build('/api/auth/signout', init)));
+    }
+    browser.receive(late);
+    expect(await acceptedAs(browser)).toMatchObject({ page: 'open', email: ANA.email });
+  });
+
+  it('does not end a later session with a second sign-out of the first', async () => {
+    const browser = await signedInBrowser();
+    const csrfToken = await browser.csrf();
+    const signOut = () =>
+      callRoute(
+        browser.build('/api/auth/signout', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-auth-return-redirect': '1' },
+          body: JSON.stringify({ csrfToken, callbackUrl: '/' }),
+        })
+      );
+    const [first, second] = [await signOut(), await signOut()];
+    browser.receive(first);
+    expect(await acceptedAs(browser)).toEqual(SIGNED_OUT);
+    await browser.signIn(BO);
+    browser.receive(second);
+    expect(await acceptedAs(browser)).toMatchObject({ page: 'open', email: BO.email });
+  });
+
+  it.each([
+    ['the same account', ANA],
+    ['a second account', BO],
+  ])('ignores a sign-in answered before a sign-in and sign-out with %s', async (_who, other) => {
+    const browser = new Browser();
+    const late = await holdingToken(browser, () => browser.signIn(ANA));
+    await browser.signIn(other);
+    expect((await acceptedAs(browser)).email).toBe(other.email);
+    await browser.signOut();
+    browser.receive(late);
+    expect(await acceptedAs(browser)).toEqual(SIGNED_OUT);
+    expect(await browser.signIn(ANA)).toBe('/');
+    expect((await acceptedAs(browser)).email).toBe(ANA.email);
+  });
+
+  it('is not signed out by a sign-in that is started and given up', async () => {
+    const browser = new Browser();
+    const csrfToken = await browser.csrf();
+    const start = () =>
+      callRoute(
+        browser.build('/api/auth/signin/google', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ csrfToken, callbackUrl: '/' }),
+        })
+      );
+    const before = await start(); // sent before the sign-in, received after it
+    await browser.signIn(ANA);
+    browser.receive(before);
+    expect((await acceptedAs(browser)).email).toBe(ANA.email);
+    browser.receive(await start());
+    await signInAction(browser, 'google');
+    expect((await acceptedAs(browser)).email).toBe(ANA.email);
+    await browser.signOut();
+    expect(await acceptedAs(browser)).toEqual(SIGNED_OUT);
+  });
+
+  it('removes the ids of sign-ins that were given up long ago', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+    const browser = new Browser();
+    for (let i = 0; i < 3; i++) {
+      await signInAction(browser, 'google');
+      expect(browser.cookieNames().filter((name) => name.includes('session-id'))).toHaveLength(1);
+      vi.setSystemTime(Date.now() + 20 * 60_000);
+    }
+    expect(await browser.signIn(ANA)).toBe('/');
+    expect((await acceptedAs(browser)).email).toBe(ANA.email);
+  });
+
+  it('keeps the session when a local-staging sign-in fails', async () => {
+    vi.stubEnv('LOCAL_STAGING_AUTH_BYPASS', '1');
+    vi.stubEnv('LOCAL_STAGING_AUTH_EMAIL', 'nobody@example.test');
+    const browser = await signedInBrowser();
+    await signInAction(browser, LOCAL_STAGING_PROVIDER_ID);
+    expect((await acceptedAs(browser)).email).toBe(ANA.email);
+  });
+
+  it('refuses a callback when no sign-in was started here', async () => {
+    const browser = new Browser();
+    vi.spyOn(browser, 'receive').mockImplementation((response) => {
+      Browser.prototype.receive.call(browser, response);
+      browser.drop(/session-id/);
+    });
+    expect(await browser.signIn(ANA)).toContain('/sign-in?error=');
+    expect(browser.cookieNames().filter((name) => TOKEN.test(name))).toEqual([]);
+    expect(await acceptedAs(browser)).toEqual(SIGNED_OUT);
+  });
+
+  it('ends a session 400 days after sign-in also when a client keeps its cookies', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+    const start = Date.now();
+    const [browser, copy] = [await signedInBrowser(), new Browser()];
+    browser.copyTo(copy);
+    for (let day = 5; day <= 400; day += 5) {
+      vi.setSystemTime(start + day * DAY - 60_000);
+      copy.receive((await answer(copy.build('/recipes/new'))).response);
+    }
+    expect((await acceptedAs(copy)).email).toBe(ANA.email);
+    vi.setSystemTime(start + 400 * DAY + 60_000);
+    expect(await acceptedAs(copy)).toEqual(SIGNED_OUT);
   });
 });
 
@@ -270,14 +435,19 @@ describe('the rest of the session rules', () => {
   it.each([
     ['missing', null],
     ['malformed', 'x'],
-    ['another session', 'f'.repeat(32)],
+    [
+      'another session',
+      Math.floor(Date.now() / 1000)
+        .toString(16)
+        .padEnd(40, '0'),
+    ],
   ])('counts as signed out when the session id is %s', async (_label, value) => {
     const browser = await signedInBrowser();
-    browser.receive(
-      new Response(null, {
-        headers: { 'set-cookie': `authjs.session-id=${value ?? ''}; Path=/` },
-      })
-    );
+    browser.drop(/session-id/);
+    if (value) {
+      const headers = { 'set-cookie': `authjs.session-id.${value}=1; Path=/` };
+      browser.receive(new Response(null, { headers }));
+    }
     expect(await acceptedAs(browser)).toEqual(SIGNED_OUT);
   });
 
@@ -323,12 +493,7 @@ describe('the rest of the session rules', () => {
     vi.stubEnv('LOCAL_STAGING_AUTH_EMAIL', 'staging@example.test');
     await client.exec("INSERT INTO users (id, email) VALUES ('user_s', 'staging@example.test')");
     const browser = new Browser();
-    await serve(browser.build('/sign-in', { method: 'POST', body: '' }), async () => {
-      await signIn(LOCAL_STAGING_PROVIDER_ID, { redirect: false, redirectTo: '/' });
-      const headers = new Headers();
-      for (const { name, value } of state.written) headers.append('set-cookie', `${name}=${value}`);
-      browser.receive(new Response(null, { headers }));
-    });
+    await signInAction(browser, LOCAL_STAGING_PROVIDER_ID);
     expect(await acceptedAs(browser)).toMatchObject({ page: 'open', userId: 'user_s' });
   });
 });

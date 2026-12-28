@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { encode } from 'next-auth/jwt';
 import { configureLocalNeonProxy } from '../../../../src/lib/db/local-neon';
-import { beginSession, sessionCookies } from '../../../../src/lib/session-cookies';
+import { sessionCookies, startSignIn } from '../../../../src/lib/session-cookies';
 
 /**
  * Test-only NextAuth session minting for the E2E auth setup.
@@ -68,9 +68,9 @@ export async function mintTestSessionCookies(
 ): Promise<MintedCookie[]> {
   const secret = assertTestAuthAllowed(env, baseURL);
   const url = new URL(baseURL);
-  const cookies = new Map<string, { value: string }>();
-  beginSession({ set: (key, id) => cookies.set(key, { value: id }) }, url.protocol);
-  const { name } = sessionCookies(cookies).sessionToken;
+  const headers = new Headers({ 'x-forwarded-proto': url.protocol.replace(':', '') });
+  const [id] = startSignIn({ getAll: () => [] }, headers);
+  const { name } = sessionCookies({ getAll: () => [id] }, headers).cookies.sessionToken;
   const maxAge = 24 * 60 * 60;
   const value = await encode({
     secret,
@@ -84,10 +84,11 @@ export async function mintTestSessionCookies(
       adminCheckedAt: now,
     },
   });
-  cookies.set(name, { value });
-  return [...cookies].map(([key, cookie]) => ({
-    name: key,
-    value: cookie.value,
+  return [
+    { name: id.name, value: id.value },
+    { name, value },
+  ].map((cookie) => ({
+    ...cookie,
     domain: url.hostname,
     path: '/',
     expires: Math.floor(now / 1000) + maxAge,

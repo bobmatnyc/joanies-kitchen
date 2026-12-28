@@ -61,9 +61,10 @@ describe('assertTestAuthAllowed', () => {
 describe('mintTestSessionCookies', () => {
   it('mints a session JWT that Auth.js decodes with the same secret', async () => {
     const [id, cookie] = await mintTestSessionCookies(ok, LOCAL, 1_000_000);
-    expect(id).toMatchObject({ name: 'authjs.session-id', domain: 'localhost' });
+    expect(id).toMatchObject({ value: '1', domain: 'localhost' });
+    expect(id.name).toMatch(/^authjs\.session-id\.[0-9a-f]{40}$/);
     expect(cookie).toMatchObject({
-      name: `authjs.session-token.${id.value}`,
+      name: id.name.replace('session-id', 'session-token'),
       domain: 'localhost',
     });
     const token = await decode({ token: cookie.value, secret: ok.AUTH_SECRET, salt: cookie.name });

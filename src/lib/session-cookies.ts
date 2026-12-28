@@ -4,129 +4,154 @@
  * Why: Auth.js renews the session token on almost every response, and responses can
  * arrive in any order. A session must begin only with a sign-in and end with a sign-out,
  * whatever order the browser receives the rest in.
- * What: a sign-in gives the browser a random session id in its own cookie. No other
- * response sets that cookie, and a sign-out removes it. The token cookie carries the id
- * in its name, which Auth.js also uses as the encryption salt, so a token is read only
- * next to the id it was issued for. Tokens of an ended session are ignored and cannot
- * overwrite the token of a later one. No readable id means signed out.
+ * What: starting a sign-in gives the browser a new session id. A sign-out removes the ids
+ * it was sent with. No other response touches an id, and none sets an old one again.
+ * The id is in the name of both cookies:
+ * - `authjs.session-id.<id>` (`__Host-` on https) says that the session has not ended;
+ * - `authjs.session-token.<id>` (`__Secure-` on https) holds the Auth.js token. Auth.js
+ *   encrypts it with the cookie's name, so it is valid only for this id.
+ * A session needs both. Two sessions never share a cookie name, so a response for one
+ * cannot change another. The id begins with the time it was made, which limits its age.
  * Test: `src/lib/__tests__/sign-out-stays-out.test.ts`
  */
-import { NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
 
 const TOKEN_COOKIE = 'authjs.session-token';
 const ID_COOKIE = 'authjs.session-id';
-/** Browsers accept this prefix only on a secure cookie. */
-const SECURE = '__Secure-';
-/** 400 days, the longest a browser keeps a cookie. The id is never renewed. */
-const ID_MAX_AGE = 400 * 24 * 60 * 60;
+/** 8 hex digits: the time in seconds. 32 hex digits: random. */
+const ID_FORMAT = /^[0-9a-f]{40}$/;
+/** 400 days, the longest a browser keeps a cookie. An id is never renewed. */
+const MAX_AGE = 400 * 24 * 60 * 60;
+/** Auth.js accepts the answer to a started sign-in for 15 minutes. */
+const SIGN_IN_AGE = 15 * 60;
+/** Clocks of two servers may differ by this many seconds. */
+const CLOCK_SKEW = 60;
 
-type CookieReader = { get(name: string): { value: string } | undefined };
+type CookieReader = { getAll(): { name: string; value: string }[] };
 
-interface SessionId {
-  prefix: typeof SECURE | '';
-  id: string;
+const now = () => Math.floor(Date.now() / 1000);
+
+/** The rule by which Auth.js decides that its cookies are secure. */
+function isSecure(headers: Headers): boolean {
+  const url = process.env.AUTH_URL ?? process.env.NEXTAUTH_URL;
+  return (url || headers.get('x-forwarded-proto') || 'https').toLowerCase().startsWith('https');
 }
 
-function readSessionId(cookies: CookieReader): SessionId | null {
-  for (const prefix of [SECURE, ''] as const) {
-    const id = cookies.get(`${prefix}${ID_COOKIE}`)?.value;
-    if (id && /^[0-9a-f]{32}$/.test(id)) return { prefix, id };
-  }
-  return null;
-}
+const tokenName = (id: string, secure: boolean) =>
+  `${secure ? '__Secure-' : ''}${TOKEN_COOKIE}.${id}`;
+const idName = (id: string, secure: boolean) => `${secure ? '__Host-' : ''}${ID_COOKIE}.${id}`;
 
-/** `protocol` is the request's own; AUTH_URL wins, as it does in Auth.js. */
-function newSessionId(protocol: string): SessionId {
-  const url = process.env.AUTH_URL ?? process.env.NEXTAUTH_URL ?? protocol;
+function idCookie(id: string, secure: boolean, maxAge = MAX_AGE) {
   return {
-    prefix: url.startsWith('https') ? SECURE : '',
-    id: crypto.randomUUID().replaceAll('-', ''),
-  };
-}
-
-const tokenName = ({ prefix, id }: SessionId) => `${prefix}${TOKEN_COOKIE}.${id}`;
-
-function idCookie({ prefix, id }: SessionId) {
-  return {
-    name: `${prefix}${ID_COOKIE}`,
-    value: id,
-    options: {
-      httpOnly: true,
-      sameSite: 'lax',
-      path: '/',
-      secure: prefix === SECURE,
-      maxAge: ID_MAX_AGE,
-    },
+    name: idName(id, secure),
+    value: maxAge ? '1' : '',
+    options: { httpOnly: true, sameSite: 'lax', path: '/', secure, maxAge },
   } as const;
 }
+type IdCookie = ReturnType<typeof idCookie>;
 
-/** The Auth.js `cookies` option for a request with these cookies. */
-export function sessionCookies(cookies: CookieReader) {
-  const session = readSessionId(cookies);
-  // Without an id the name matches no cookie that is ever set, so there is no session.
-  return { sessionToken: { name: session ? tokenName(session) : `${TOKEN_COOKIE}.none` } };
+/** The ids the browser sent, newest first, and whether each has its token cookie. */
+function readIds(cookies: CookieReader, secure: boolean) {
+  const sent = cookies.getAll().filter((c) => c.value);
+  const prefix = idName('', secure);
+  return sent
+    .filter((c) => c.name.startsWith(prefix))
+    .map((c) => c.name.slice(prefix.length))
+    .filter((id) => ID_FORMAT.test(id))
+    .map((id) => {
+      const token = tokenName(id, secure);
+      return {
+        id,
+        age: now() - Number.parseInt(id.slice(0, 8), 16),
+        // Auth.js splits a long token into `<name>.0`, `<name>.1`, ...
+        hasToken: sent.some((c) => c.name === token || c.name.startsWith(`${token}.`)),
+      };
+    })
+    .sort((a, b) => a.age - b.age);
 }
 
-/** The value of the token cookie (or its first part) in a response; undefined if untouched. */
-function tokenInResponse(response: Response, session: SessionId): string | undefined {
-  const name = tokenName(session);
-  const values = response.headers
-    .getSetCookie()
-    .filter((line) => line.startsWith(`${name}=`) || line.startsWith(`${name}.`))
-    .map((line) => line.slice(line.indexOf('=') + 1).split(';')[0]);
-  return values.find(Boolean) ?? values[0];
-}
+const isUsable = ({ age }: { age: number }) => age >= -CLOCK_SKEW && age < MAX_AGE;
 
-function setIdCookie(response: Response, session: SessionId, remove = false): void {
-  const { name, value, options } = idCookie(session);
-  response.headers.append(
-    'set-cookie',
-    `${name}=${remove ? '' : value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${remove ? 0 : options.maxAge}${options.secure ? '; Secure' : ''}`
-  );
+/** The Auth.js cookie options for a request: they select the session it belongs to. */
+export function sessionCookies(cookies: CookieReader, headers: Headers) {
+  const secure = isSecure(headers);
+  const ids = readIds(cookies, secure).filter(isUsable);
+  const current = ids.find((s) => s.hasToken) ?? ids[0];
+  // Without an id nothing can be read, now or later: the name is used only once.
+  const name = tokenName(current?.id ?? `none-${crypto.randomUUID()}`, secure);
+  return { useSecureCookies: secure, cookies: { sessionToken: { name } } };
 }
 
 /**
- * Why: only the sign-in and sign-out endpoints may begin and end a session.
- * What: runs an Auth.js route handler. A sign-in callback without a current session gets
- * a new id, which the response sets when the sign-in succeeds. A sign-in over a current
- * session keeps its id and does not set it again, so it cannot outlive a sign-out.
- * A successful sign-out removes the id. Every other endpoint is passed through.
+ * Why: the id must exist before the sign-in is answered, so that a sign-out can end it.
+ * What: the cookies to set when a sign-in starts. Someone who has a session keeps it, so
+ * a sign-in that is given up signs nobody out. A sign-in already under way keeps its id.
+ * Ids left by older sign-ins that were given up are removed.
+ * Test: `src/lib/__tests__/sign-out-stays-out.test.ts`
+ */
+export function startSignIn(cookies: CookieReader, headers: Headers): IdCookie[] {
+  const secure = isSecure(headers);
+  const ids = readIds(cookies, secure);
+  if (ids.some((s) => s.hasToken && isUsable(s))) return [];
+
+  const underWay = ids.find((s) => isUsable(s) && s.age < SIGN_IN_AGE);
+  const left = ids.filter((s) => s !== underWay).map((s) => idCookie(s.id, secure, 0));
+  if (underWay) return left;
+  const id = now().toString(16).padStart(8, '0') + crypto.randomUUID().replaceAll('-', '');
+  return [...left, idCookie(id, secure)];
+}
+
+function addCookies(response: Response, cookies: IdCookie[]): Response {
+  for (const { name, value, options } of cookies) {
+    response.headers.append(
+      'set-cookie',
+      `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${options.maxAge}${options.secure ? '; Secure' : ''}`
+    );
+  }
+  return response;
+}
+
+/**
+ * True when Auth.js carried out a sign-out. When it refuses one (no valid CSRF token), it
+ * sets no cookie and redirects to the sign-in page with an error, or, for a caller that
+ * wants JSON, sends no Location header.
+ */
+function signedOut(response: Response, req: NextRequest): boolean {
+  const location = response.headers.get('location');
+  if (!location) return false;
+  const { pathname, searchParams } = new URL(location, req.url);
+  const isRefusal = pathname === '/sign-in' && searchParams.has('error');
+  return !isRefusal || response.headers.getSetCookie().length > 0;
+}
+
+/**
+ * Why: only a sign-in may begin a session and only a sign-out may end it.
+ * What: runs an Auth.js route handler and adds the id cookies to its response: a new id
+ * when a sign-in starts, and the removal of every id the request sent when a sign-out was
+ * carried out. A sign-in answer for a browser without an id is refused. Next passes `req`
+ * as a Proxy, which must not be copied (it throws from Node 24).
  * Test: `src/lib/__tests__/sign-out-stays-out.test.ts`
  */
 export async function withSessionId(
   req: NextRequest,
   handler: (req: NextRequest) => Promise<Response>
 ): Promise<Response> {
-  const action = /^\/api\/auth\/(callback|signout)(\/|$)/.exec(req.nextUrl.pathname)?.[1];
-  const current = readSessionId(req.cookies);
+  const action = /^\/api\/auth\/(signin|callback|signout)(\/|$)/.exec(req.nextUrl.pathname)?.[1];
 
-  if (action === 'signout' && current) {
-    const response = await handler(req);
-    // Auth.js removes the token only after it has checked the CSRF token.
-    if (tokenInResponse(response, current) === '') setIdCookie(response, current, true);
-    return response;
+  if (action === 'callback' && !readIds(req.cookies, isSecure(req.headers)).some(isUsable)) {
+    return Response.redirect(new URL('/sign-in?error=SignInNotStarted', req.url));
   }
 
-  if (action === 'callback') {
-    const name = current && tokenName(current);
-    if (name && req.cookies.getAll().some((c) => c.name.startsWith(name))) return handler(req);
-
-    const session = newSessionId(req.nextUrl.protocol);
-    const request = new NextRequest(req);
-    request.cookies.set(idCookie(session).name, session.id);
-    const response = await handler(request);
-    if (tokenInResponse(response, session)) setIdCookie(response, session);
-    return response;
+  const response = await handler(req);
+  if (req.method !== 'POST') return response;
+  if (action === 'signin') return addCookies(response, startSignIn(req.cookies, req.headers));
+  if (action === 'signout' && signedOut(response, req)) {
+    const secure = isSecure(req.headers);
+    const ids = readIds(req.cookies, secure);
+    return addCookies(
+      response,
+      ids.map((s) => idCookie(s.id, secure, 0))
+    );
   }
-
-  return handler(req);
-}
-
-/** For a sign-in that a server action completes: gives the browser a new session id. */
-export function beginSession(
-  jar: { set(name: string, value: string, options: object): unknown },
-  protocol: string
-): void {
-  const { name, value, options } = idCookie(newSessionId(protocol));
-  jar.set(name, value, options);
+  return response;
 }

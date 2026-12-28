@@ -9,7 +9,7 @@ import {
   buildAuthProviders,
   gateLocalStagingToken,
 } from '@/lib/local-staging-auth-provider';
-import { beginSession, sessionCookies } from '@/lib/session-cookies';
+import { sessionCookies, startSignIn } from '@/lib/session-cookies';
 
 /**
  * Node-side Auth.js instance — #22.
@@ -30,7 +30,7 @@ import { beginSession, sessionCookies } from '@/lib/session-cookies';
 const nextAuth = NextAuth(async (req) => ({
   ...authConfig,
   // Server components and actions pass no request.
-  cookies: sessionCookies(req?.cookies ?? (await cookies())),
+  ...sessionCookies(req?.cookies ?? (await cookies()), req?.headers ?? (await headers())),
   // #60 D5f: Google only unless the local-staging bypass predicate holds.
   providers: buildAuthProviders(),
   adapter: buildAuthAdapter(),
@@ -56,14 +56,14 @@ const nextAuth = NextAuth(async (req) => ({
 
 export const { handlers, auth } = nextAuth;
 
-/** Starts a Google sign-in, or completes a local-staging one (#60 D5f). */
+/** Starts a Google sign-in, or completes a local-staging one (#60 D5f), in a server action. */
 export async function signIn(
   provider: string,
   options: { redirectTo: string; redirect?: boolean }
 ): Promise<void> {
-  if (provider === LOCAL_STAGING_PROVIDER_ID) {
-    // This provider has no callback request that could begin the session.
-    beginSession(await cookies(), (await headers()).get('x-forwarded-proto') ?? 'https');
+  const jar = await cookies();
+  for (const { name, value, options: attributes } of startSignIn(jar, await headers())) {
+    jar.set(name, value, attributes);
   }
   await nextAuth.signIn(provider, options);
 }

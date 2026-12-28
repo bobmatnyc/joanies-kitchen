@@ -29,7 +29,7 @@ export default function middleware(req: NextRequest, event: NextFetchEvent) {
   // #22: Auth.js session middleware. Built from the edge-safe config only, so it verifies
   // the session JWT without a database call. The token cookie's name depends on the
   // request, so the instance does too.
-  const { auth } = NextAuth({ ...authConfig, cookies: sessionCookies(req.cookies) });
+  const { auth } = NextAuth({ ...authConfig, ...sessionCookies(req.cookies, req.headers) });
   return auth((r) => respond(r, r.auth?.user))(req, event as never);
 }
 
