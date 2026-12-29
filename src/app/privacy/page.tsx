@@ -16,7 +16,7 @@ export const metadata: Metadata = {
   alternates: { canonical: '/privacy' },
 };
 
-const EFFECTIVE_DATE = 'December 28, 2026';
+const EFFECTIVE_DATE = 'December 30, 2026';
 
 export default function PrivacyPage() {
   return (
