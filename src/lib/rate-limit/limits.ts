@@ -115,6 +115,16 @@ export const MEMBER_LIMITS = {
       { unit: 'count', limit: 60, windowSec: HOUR_SEC },
     ],
   },
+  /** Food recorded as used or thrown away; a recipe records one entry per ingredient. */
+  'inventory-record': {
+    label: 'used and thrown-away items',
+    rules: [
+      // Clears a full kitchen twice in a day.
+      { unit: 'count', limit: 500, windowSec: DAY_SEC },
+      // A full kitchen of about 200 items in one go.
+      { unit: 'count', limit: 200, windowSec: HOUR_SEC },
+    ],
+  },
 } as const satisfies Record<string, MemberLimit>;
 
 export type MemberAction = keyof typeof MEMBER_LIMITS;
@@ -128,6 +138,8 @@ export const TEXT_LIMITS = {
   comment: 5_000,
   // The review form allows 500.
   review: 2_000,
+  // Twice what the REST API accepts for a usage note.
+  inventoryNote: 1_000,
   recipe: {
     // Five times the longest stored name.
     name: 500,

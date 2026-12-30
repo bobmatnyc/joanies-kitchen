@@ -52,7 +52,8 @@ export const updateInventoryItemSchema = z.object({
   expiry_date: z.coerce.date().optional(),
   cost_usd: z.number().positive().optional(),
   notes: z.string().max(1000).optional(),
-  status: inventoryStatusEnum.optional(),
+  // `POST /inventory/:id/use` records a used item; a status set here would not be counted.
+  status: inventoryStatusEnum.exclude(['used', 'wasted']).optional(),
 });
 
 /**

@@ -184,8 +184,8 @@ const matches = await inventoryService.matchRecipes(userId, {
   limit: 10,
 });
 
-// Track usage
-await inventoryService.markAsUsed(item.id, 1.0, 'cooked', recipeId);
+// Track usage (`src/lib/inventory/record-outcome.ts`)
+await recordUsed({ itemId: item.id, userId, quantity: 1, action: 'cooked', recipeId });
 ```
 
 ### IngredientService

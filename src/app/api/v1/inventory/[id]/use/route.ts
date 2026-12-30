@@ -8,6 +8,7 @@
  */
 
 import type { NextRequest } from 'next/server';
+import { isPendingDeletionRefusal } from '@/lib/account-deletion/guarded-insert';
 import {
   apiError,
   apiSuccess,
@@ -16,6 +17,8 @@ import {
   verifyResourceOwnership,
 } from '@/lib/api';
 import { requireScopes, SCOPES } from '@/lib/api-auth';
+import { ITEM_NOT_FOUND, recordUsed } from '@/lib/inventory/record-outcome';
+import { isRateLimitRefusal, refusalResponse } from '@/lib/rate-limit/refusal';
 import { inventoryService } from '@/lib/services/inventory-service';
 import { markAsUsedSchema } from '@/lib/validations/inventory-api';
 
@@ -45,6 +48,8 @@ import { markAsUsedSchema } from '@/lib/validations/inventory-api';
  * - 403: Insufficient permissions or not the owner
  * - 404: Inventory item not found
  * - 400: Invalid request body or insufficient quantity
+ * - 409: The item is already recorded as used or thrown away
+ * - 429: Too many items recorded
  * - 500: Internal server error
  */
 export const POST = requireScopes(
@@ -84,16 +89,22 @@ export const POST = requireScopes(
         );
       }
 
-      // Mark item as used in service
-      const result = await inventoryService.markAsUsed(
-        id,
-        validatedData.quantity,
-        validatedData.action,
-        validatedData.recipe_id,
-        validatedData.notes
-      );
+      const result = await recordUsed({
+        itemId: id,
+        userId: verifiedItem.user_id,
+        quantity: validatedData.quantity,
+        action: validatedData.action,
+        recipeId: validatedData.recipe_id,
+        notes: validatedData.notes,
+      });
 
-      return apiSuccess(result);
+      if (!result.success) {
+        if (isRateLimitRefusal(result)) return refusalResponse(result);
+        if (isPendingDeletionRefusal(result)) return apiError(result.error, 403);
+        return apiError(result.error, result.error === ITEM_NOT_FOUND ? 404 : 409);
+      }
+
+      return apiSuccess({ remainingQuantity: result.data.remaining_quantity });
     } catch (error) {
       console.error('Error marking inventory item as used:', error);
       return apiError('Internal server error');

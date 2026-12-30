@@ -19,6 +19,7 @@ import {
   verifyResourceOwnership,
 } from '@/lib/api';
 import { requireScopes, SCOPES } from '@/lib/api-auth';
+import { ITEM_ALREADY_RECORDED } from '@/lib/inventory/record-outcome';
 import { inventoryService } from '@/lib/services/inventory-service';
 import { updateInventoryItemSchema } from '@/lib/validations/inventory-api';
 
@@ -95,6 +96,7 @@ export const GET = requireScopes(
  * - 403: Insufficient permissions or not the owner
  * - 404: Inventory item not found
  * - 400: Invalid request body
+ * - 409: The item is recorded as used or thrown away, so its status is final
  * - 500: Internal server error
  */
 export const PATCH = requireScopes(
@@ -134,7 +136,7 @@ export const PATCH = requireScopes(
       const updatedItem = await inventoryService.update(id, updateData);
 
       if (!updatedItem) {
-        return apiError('Failed to update inventory item', 500);
+        return apiError(ITEM_ALREADY_RECORDED, 409);
       }
 
       return apiSuccess(updatedItem);
