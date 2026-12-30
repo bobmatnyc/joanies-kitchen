@@ -20,6 +20,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { tooManyIngredientsMessage } from '@/lib/substitutions/distinct-ingredients';
 import type { SubstitutionConfidence, SubstitutionResult } from '@/lib/substitutions/types';
 
 interface SubstitutionSuggestionsProps {
@@ -40,6 +41,30 @@ interface SubstitutionSuggestionsProps {
    * the visitor clicks "Show substitutions". Used for signed-out visitors.
    */
   loadOnClick?: boolean;
+}
+
+interface SubstitutionsFailure {
+  message: string;
+  errorCode?: Awaited<ReturnType<typeof getMultipleIngredientSubstitutions>>['errorCode'];
+  /** When a used-up daily budget starts again, in the reader's own time. */
+  resetAt?: string;
+}
+
+/** jk-T0g: refusals that the same request gets again, so no retry is offered. */
+const NO_RETRY: ReadonlySet<SubstitutionsFailure['errorCode']> = new Set([
+  'TOO_MANY_INGREDIENTS',
+  'AI_INPUT_TOO_LONG',
+  'AI_BUDGET_REACHED',
+  'COST_CAP_REACHED',
+] as const);
+
+/** jk-T0g: the end of a used-up daily budget in the reader's own time, e.g. "Sunday 7:00 PM". */
+function resetTime(retryAfterSec: number): string {
+  return new Date(Date.now() + retryAfterSec * 1000).toLocaleString([], {
+    weekday: 'long',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
 }
 
 /**
@@ -299,9 +324,12 @@ export function SubstitutionSuggestions({
   const [loading, setLoading] = useState(!loadOnClick);
   // #67: bumped by the retry button to re-run the fetch effect after an error
   const [attempt, setAttempt] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<SubstitutionsFailure | null>(null);
   const [expandedItems, setExpandedItems] = useState<Set<number>>(new Set([0])); // First item expanded by default
   const [isSectionOpen, setIsSectionOpen] = useState(true);
+
+  // jk-T0g: this list would be refused, so it is never sent.
+  const tooMany = tooManyIngredientsMessage(missingIngredients ?? []);
 
   // #67: the ref blocks a second click in the same tick, before state re-renders
   const handleShowClick = () => {
@@ -314,7 +342,7 @@ export function SubstitutionSuggestions({
   // biome-ignore lint/correctness/useExhaustiveDependencies: #67 `attempt` is a retry trigger, not read in the body
   useEffect(() => {
     // #67: never call the paid server action until the visitor asked for it
-    if (!requested) return;
+    if (!requested || tooMany) return;
     async function fetchSubstitutions() {
       if (!missingIngredients || missingIngredients.length === 0) {
         setLoading(false);
@@ -333,18 +361,25 @@ export function SubstitutionSuggestions({
         if (result.success && result.data) {
           setResults(result.data);
         } else {
-          setError(result.error || 'Failed to load substitutions');
+          const { errorCode, retryAfterSec } = result;
+          setError({
+            message: result.error || 'Failed to load substitutions',
+            errorCode,
+            // Fixed on arrival: a later render must not move the reset time.
+            resetAt:
+              retryAfterSec && NO_RETRY.has(errorCode) ? resetTime(retryAfterSec) : undefined,
+          });
         }
       } catch (err) {
         console.error('Error fetching substitutions:', err);
-        setError('Failed to load substitutions. Please try again.');
+        setError({ message: 'Failed to load substitutions. Please try again.' });
       } finally {
         setLoading(false);
       }
     }
 
     fetchSubstitutions();
-  }, [requested, attempt, missingIngredients, recipeName, userIngredients]);
+  }, [requested, attempt, tooMany, missingIngredients, recipeName, userIngredients]);
 
   // #67: one explicit retry after a failed click-to-load fetch
   const handleRetry = () => {
@@ -379,6 +414,21 @@ export function SubstitutionSuggestions({
   // Don't render if no missing ingredients
   if (!missingIngredients || missingIngredients.length === 0) {
     return null;
+  }
+
+  // jk-T0g: said at once, with no button that could only repeat it
+  if (tooMany) {
+    return (
+      <Card className={`border-2 border-jk-sage ${className}`}>
+        <CardHeader>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <Lightbulb className="h-5 w-5 text-jk-sage" />
+            Smart Substitutions
+          </CardTitle>
+          <CardDescription>{tooMany}</CardDescription>
+        </CardHeader>
+      </Card>
+    );
   }
 
   // #67: idle state for signed-out visitors, with an explicit control
@@ -432,13 +482,18 @@ export function SubstitutionSuggestions({
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-sm text-red-600 text-center">{error}</p>
+          <p className="text-sm text-red-600 text-center">{error.message}</p>
+          {error.resetAt && (
+            <p className="mt-2 text-sm text-center">AI features are back {error.resetAt}.</p>
+          )}
           {/* #67: retry control so an error is not a dead end */}
-          <div className="mt-3 text-center">
-            <Button type="button" variant="outline" size="sm" onClick={handleRetry}>
-              Try again
-            </Button>
-          </div>
+          {!NO_RETRY.has(error.errorCode) && (
+            <div className="mt-3 text-center">
+              <Button type="button" variant="outline" size="sm" onClick={handleRetry}>
+                Try again
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
     );

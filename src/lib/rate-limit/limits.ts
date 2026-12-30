@@ -146,17 +146,34 @@ export const DEFAULT_RECIPE_TEXT_LIMIT = 10_000;
  * What members cannot use stays free for the daily crawl and admin work.
  */
 export const MEMBER_AI_BUDGET = {
-  // About 20 imports of a long recipe page, at 5 to 8 cents each.
-  perUserUsd: 1.5,
-  // Leaves 5 dollars, the budget of one daily crawl run (`DEFAULT_RUN_BUDGET_USD`).
-  allMembersUsd: 5,
+  // About 14 imports of a typical recipe page, at 2 to 3 cents each. It must stay above the
+  // largest single reservation, 43 cents: a recipe page at `maxInputBytes`.
+  perUserUsd: 0.5,
+  // With the visitors' 1 dollar this leaves 5, the budget of one daily crawl run
+  // (`DEFAULT_RUN_BUDGET_USD`).
+  allMembersUsd: 4,
   // Reserved for a call whose site gives no estimate; more than any flat-rate call costs.
   defaultCallUsd: 0.05,
 } as const;
 
+/** Signed-out visitors' own share of the same daily budget; it takes nothing from the members' part. */
+export const VISITOR_AI_BUDGET = {
+  // One IP address. A substitutions call with `MAX_SUBSTITUTION_INGREDIENTS` reserves about 21 cents.
+  perVisitorUsd: 0.25,
+  // Every visitor together, from any address: about 500 AI substitutions at 0.2 cents each.
+  allVisitorsUsd: 1,
+} as const;
+
+/**
+ * Different ingredients in one substitutions call; each can be one paid AI call.
+ * The page sends a recipe's whole list. The 99th percentile of stored lists is 944
+ * characters, so 50 items would be under 19 characters each.
+ */
+export const MAX_SUBSTITUTION_INGREDIENTS = 50;
+
 /** Bounds of one AI request. The cost reserved for a call assumes both in full. */
 export const AI_REQUEST_LIMITS = {
-  // Members only, in UTF-8 bytes: ten times the longest stored recipe, or a long recipe page.
+  // Members and visitors, in UTF-8 bytes: ten times the longest stored recipe, or a long recipe page.
   maxInputBytes: 100_000,
   // Sent when the caller sets no maximum; the longest answer of the short tasks.
   defaultOutputTokens: 4_096,

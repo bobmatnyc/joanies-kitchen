@@ -13,6 +13,7 @@ import { getOpenRouterClient } from '@/lib/ai/openrouter-server';
 import { renderPrompt } from '@/lib/ai/prompts';
 import { INGREDIENT_SUBSTITUTION_GENERATOR } from '@/lib/ai/prompts/ingredient-substitution';
 import { isPaidCallBlocked } from '@/lib/costs';
+import { distinctIngredients } from './distinct-ingredients';
 import { STATIC_SUBSTITUTION_LIBRARY } from './static-library';
 import type { CachedSubstitution, SubstitutionContext, SubstitutionResult } from './types';
 
@@ -339,16 +340,15 @@ export function needsAiSubstitution(ingredient: string): boolean {
 }
 
 /**
- * Batch substitution lookup for multiple ingredients
- *
- * Efficiently looks up substitutions for multiple ingredients
+ * Batch substitution lookup: one result per different ingredient.
+ * jk-T0g: the limit is applied here too, so no caller can fan out without it.
  */
 export async function getBatchSubstitutions(
   ingredients: string[],
   context?: SubstitutionContext
 ): Promise<SubstitutionResult[]> {
   const results = await Promise.all(
-    ingredients.map((ingredient) => getSubstitutions(ingredient, context))
+    distinctIngredients(ingredients).map((ingredient) => getSubstitutions(ingredient, context))
   );
 
   return results;

@@ -41,9 +41,16 @@ vi.mock('@/lib/ai/openrouter-server', async (importOriginal) => {
   };
 });
 
+import { estimateChatCostUsd } from '@/lib/costs/llm-usage';
 import { crawlCostEvents } from '@/lib/db/autonomous-scraper-schema';
 import { usageCounters } from '@/lib/db/usage-counters-schema';
 import { RATE_LIMITS } from '@/lib/rate-limit';
+import {
+  MAX_SUBSTITUTION_INGREDIENTS,
+  MEMBER_AI_BUDGET,
+  VISITOR_AI_BUDGET,
+} from '@/lib/rate-limit/limits';
+import { getBatchSubstitutions } from '@/lib/substitutions/substitution-service';
 import { getMultipleIngredientSubstitutions } from '../substitutions';
 import { createVisibilityDb } from './recipe-visibility-db';
 
@@ -125,6 +132,53 @@ describe('#17 getMultipleIngredientSubstitutions rate limit', () => {
   });
 });
 
+describe('jk-T0g ingredients per call', () => {
+  const list = (n: number) => Array.from({ length: n }, novel);
+
+  it('refuses a list over the limit before any paid call or count', async () => {
+    const result = await getMultipleIngredientSubstitutions(list(200));
+    expect(state.create).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      success: false,
+      error: 'Substitutions work for up to 50 ingredients at a time; this list has 200.',
+      errorCode: 'TOO_MANY_INGREDIENTS',
+    });
+    expect((await client.query('SELECT * FROM usage_counters')).rows).toHaveLength(0);
+  });
+
+  it('counts after blanks and repeats are removed, up to exactly the limit', async () => {
+    const full = list(MAX_SUBSTITUTION_INGREDIENTS);
+    const noisy = [
+      '',
+      '  ',
+      ...full,
+      ...full.map((i) => ` ${i.toUpperCase().replace(' ', '  ')} `),
+    ];
+    const result = await getMultipleIngredientSubstitutions(noisy);
+    expect(result.data?.map((r) => r.ingredient)).toEqual(full);
+    expect(state.create).toHaveBeenCalledTimes(MAX_SUBSTITUTION_INGREDIENTS);
+
+    state.create.mockClear();
+    const over = await getMultipleIngredientSubstitutions([...full, novel()]);
+    expect(over).toMatchObject({ errorCode: 'TOO_MANY_INGREDIENTS' });
+    expect(state.create).not.toHaveBeenCalled();
+  });
+
+  it('the batch lookup itself refuses, whoever calls it', async () => {
+    await expect(getBatchSubstitutions(list(200))).rejects.toThrow(/up to 50 ingredients/);
+    expect(state.create).not.toHaveBeenCalled();
+  });
+
+  it('a full list fits one fresh visitor share and one fresh member share', async () => {
+    await getMultipleIngredientSubstitutions([`${'long '.repeat(20)}${novel()}`], {
+      recipeName: 'A recipe name '.repeat(7),
+    });
+    const perCall = estimateChatCostUsd('openrouter', state.create.mock.lastCall?.[0]);
+    expect(perCall * MAX_SUBSTITUTION_INGREDIENTS).toBeLessThan(VISITOR_AI_BUDGET.perVisitorUsd);
+    expect(perCall * MAX_SUBSTITUTION_INGREDIENTS).toBeLessThan(MEMBER_AI_BUDGET.perUserUsd);
+  });
+});
+
 describe('#57 daily cap on the substitutions AI path', () => {
   afterAll(() => {
     vi.unstubAllEnvs();
@@ -146,6 +200,11 @@ describe('#57 daily cap on the substitutions AI path', () => {
     const result = await getMultipleIngredientSubstitutions([novel()]);
 
     expect(providerFetch).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ success: false, errorCode: 'COST_CAP_REACHED' });
+    expect(result).toMatchObject({
+      success: false,
+      error: "Today's AI budget is used up. Try again in 12 h.",
+      errorCode: 'COST_CAP_REACHED',
+      retryAfterSec: 11 * 3600 + 59 * 60 + 30,
+    });
   });
 });

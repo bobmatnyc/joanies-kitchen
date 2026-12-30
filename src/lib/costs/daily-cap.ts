@@ -18,7 +18,7 @@
  * a lost ledger write is invisible to this sum. Concurrent callers can also
  * overshoot the cap slightly: the check runs before the spend is booked
  * (check-then-spend race), so calls in flight at the crossing all proceed.
- * Member calls are bounded by their reservations; crawl and admin calls are not.
+ * Member and visitor calls are bounded by their reservations; crawl and admin calls are not.
  * Test: `src/lib/costs/__tests__/daily-cap.test.ts`
  */
 
@@ -45,7 +45,7 @@ export const COST_ALERT_THRESHOLDS = [0.8, 1] as const;
 /** #57: stable log tag for #55 monitoring. */
 export const COST_ALERT_TAG = '[ALERT:cost-ceiling]';
 
-/** jk-T0g: `AI_BUDGET_REACHED` is a member's or the members' share; it carries a retry time. */
+/** jk-T0g: `AI_BUDGET_REACHED` is the caller's own share, or the members' or visitors' part; it carries a retry time. */
 export type PaidCallBlockedCode =
   | 'COST_CAP_REACHED'
   | 'COST_GUARD_UNAVAILABLE'
@@ -87,18 +87,23 @@ export interface PaidCallTicket extends SpendReservation {
   spentUsd: number;
 }
 
-function budgetRefusal(refusal: BudgetRefusal, now: Date): PaidCallBlockedError {
+/** A budget that is used up until midnight UTC; the error says how long that is. */
+function usedUpToday(
+  code: 'COST_CAP_REACHED' | 'AI_BUDGET_REACHED',
+  message: string,
+  now: Date
+): PaidCallBlockedError {
   const dayEnd = utcDayStart(now).getTime() + 86_400_000;
   const retryAfterSec = Math.max(1, Math.ceil((dayEnd - now.getTime()) / 1000));
+  return new PaidCallBlockedError(code, withRetryAfter(message, retryAfterSec), retryAfterSec);
+}
+
+function budgetRefusal(refusal: BudgetRefusal, now: Date): PaidCallBlockedError {
   const message =
     refusal === 'user'
       ? "You have used today's share of AI features."
-      : "Today's AI budget for members is used up.";
-  return new PaidCallBlockedError(
-    'AI_BUDGET_REACHED',
-    withRetryAfter(message, retryAfterSec),
-    retryAfterSec
-  );
+      : `Today's AI budget for ${refusal} is used up.`;
+  return usedUpToday('AI_BUDGET_REACHED', message, now);
 }
 
 /** Sum of ledger USD booked since midnight UTC of `now`. */
@@ -159,9 +164,9 @@ export async function maybeAlertCostThresholds(
  * Why: a hard stop must run before the paid call, not after it is billed.
  * What: throws `PaidCallBlockedError('COST_CAP_REACHED')` when today's spend is
  * at or above `DAILY_COST_CAP_USD`, and `('COST_GUARD_UNAVAILABLE')` when the
- * spend cannot be read or a member's cost cannot be reserved. jk-T0g: throws
- * `('AI_BUDGET_REACHED')` when a member's share has no room for the estimate.
- * Throws `('AI_INPUT_TOO_LONG')` when a member sends more text than one request may hold.
+ * spend cannot be read or a caller's cost cannot be reserved. jk-T0g: throws
+ * `('AI_BUDGET_REACHED')` when the caller's share or group has no room for the estimate.
+ * Throws `('AI_INPUT_TOO_LONG')` when a member or visitor sends more text than one request may hold.
  * Returns the ticket for `trackCost` otherwise.
  * Test: `the guard blocks at $10`, `the guard blocks when the spend query errors`
  */
@@ -182,10 +187,7 @@ export async function assertWithinDailyCap(options: DailyCapOptions = {}): Promi
   }
   await maybeAlertCostThresholds(db, spend, now);
   if (spend >= DAILY_COST_CAP_USD) {
-    throw new PaidCallBlockedError(
-      'COST_CAP_REACHED',
-      "Today's AI budget is used up. Please try again tomorrow."
-    );
+    throw usedUpToday('COST_CAP_REACHED', "Today's AI budget is used up.", now);
   }
   // Outside the try below: an unknown flat rate is a coding error, not an outage.
   const estimateUsd = options.call
@@ -196,7 +198,7 @@ export async function assertWithinDailyCap(options: DailyCapOptions = {}): Promi
   try {
     const spender = await currentSpender();
     reserved =
-      inputTooLong && spender.kind === 'member'
+      inputTooLong && spender.kind !== 'reserved'
         ? 'input'
         : await reserveSpend(db, spender, estimateUsd, now);
   } catch (error) {
