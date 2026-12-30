@@ -20,6 +20,7 @@ import { db } from '@/lib/db';
 import { saveRecipeEmbedding } from '@/lib/db/embeddings';
 import { type Recipe, recipes } from '@/lib/db/schema';
 import type { ExtractedRecipe } from '@/lib/recipe-crawl-steps';
+import { newRecipeStatus } from '@/lib/recipe-public';
 import { withCanonicalConflict } from '@/lib/recipes/canonical-url-conflict';
 import {
   canonicalizeSourceUrl,
@@ -346,6 +347,7 @@ export async function storeCrawledRecipe(
           is_ai_generated: false,
           is_public: true,
           is_system_recipe: isSystemRecipe,
+          moderation_status: newRecipeStatus(isSystemRecipe),
           // Quality rating fields
           system_rating: qualityEval.rating.toFixed(1),
           system_rating_reason: qualityEval.reasoning,

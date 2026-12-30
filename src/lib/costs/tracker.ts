@@ -7,6 +7,7 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { SpendReservation } from './member-budget';
 import { type CostProvider, lookupRate, providerFallbackRate } from './rates';
 
 /**
@@ -35,6 +36,8 @@ export interface TrackCostInput {
   estimateUsd?: number | null;
   /** Discovery run id. Defaults to the run in scope via `withCostRun()`. */
   runId?: string | null;
+  /** jk-T0g: the guard's ticket for this call; its estimate is replaced by the booked USD. */
+  ticket?: SpendReservation;
 }
 
 export interface CostEventRow {
@@ -193,6 +196,7 @@ export async function trackCost(input: TrackCostInput): Promise<CostEventRow> {
   const store = costContext.getStore();
   // #6 S2: count spend before the write, so a failed or hung insert still counts.
   if (store) store.spentUsd += row.usd;
+  await input.ticket?.settle?.(row.usd); // jk-T0g: never throws
   try {
     await withTimeout(insertCostEvent(row), COST_LEDGER_WRITE_TIMEOUT_MS);
   } catch (error) {

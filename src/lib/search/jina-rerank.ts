@@ -20,7 +20,7 @@ export async function rerankWithJina(
 
   try {
     // #57: a blocked guard throws into the catch below, so the caller keeps the original order.
-    await assertWithinDailyCap();
+    const ticket = await assertWithinDailyCap({ call: { provider: 'jina', operation: 'rerank' } });
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 10000);
 
@@ -47,7 +47,7 @@ export async function rerankWithJina(
       return null;
     }
     // #57: rerank spend was not in the ledger, so the daily cap could not see it.
-    await trackCost({ provider: 'jina', operation: 'rerank' });
+    await trackCost({ provider: 'jina', operation: 'rerank', ticket });
 
     const json = (await response.json()) as {
       results?: Array<{ index: number; relevance_score: number }>;

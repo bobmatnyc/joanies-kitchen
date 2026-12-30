@@ -30,6 +30,7 @@ import {
   type UserProfile,
   userProfiles,
 } from '@/lib/db/user-discovery-schema';
+import { userNotSuspended } from '@/lib/suspension/check';
 import { isUniqueViolation } from '@/lib/utils/error-handling';
 
 /** #210: the error profile writers return when the account has a pending deletion. */
@@ -68,6 +69,7 @@ function guardedProfileInsertSql(values: NewUserProfile, ignoreUserIdConflict: b
   return sql`
     WITH allowed AS (
       SELECT 1 AS ok WHERE ${authorNotPendingDeletion(values.user_id)}
+        AND ${userNotSuspended(values.user_id)}
     ), inserted AS (
       INSERT INTO ${userProfiles} (${names})
       SELECT ${cells} FROM allowed
@@ -84,7 +86,8 @@ function guardedProfileInsertSql(values: NewUserProfile, ignoreUserIdConflict: b
  * request lands, so the check rides in the INSERT's own statement, as in #197
  * and #208.
  * What: inserts `values` unless `users.deletion_requested_at` is set for
- * `values.user_id` (ids with no `users` row pass). Answers `pending-deletion`
+ * `values.user_id` (ids with no `users` row pass) or the user is suspended
+ * (#22). Answers `pending-deletion`
  * when refused, `inserted`, or `conflict` when an ignored `user_id` conflict
  * wrote nothing. Throws on any other DB error, including 23505.
  * Test: `src/lib/__tests__/profile-pending-deletion.test.ts`

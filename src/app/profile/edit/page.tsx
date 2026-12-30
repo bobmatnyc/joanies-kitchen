@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { getCurrentUserProfile } from '@/app/actions/user-profiles';
 import { DeleteAccountSection } from '@/components/account/DeleteAccountSection';
 import { ProfileEditor } from '@/components/profile/ProfileEditor';
+import { signInPath } from '@/lib/auth-routes';
 import { getSessionUserId } from '@/lib/session-user';
 
 export const metadata = {
@@ -14,7 +15,7 @@ export default async function EditProfilePage() {
   const userId = await getSessionUserId();
 
   if (!userId) {
-    redirect('/sign-in?redirect=/profile/edit');
+    redirect(signInPath('/profile/edit'));
   }
 
   // Fetch current user's profile

@@ -1,6 +1,6 @@
 'use server';
 
-import type { ModelName } from '@/lib/ai/openrouter';
+import { MODELS, type ModelName } from '@/lib/ai/openrouter';
 import { generateRecipe } from '@/lib/ai/recipe-generator';
 import { requireAuth } from '@/lib/auth-guard';
 import { paidCallRefusal, rateLimitRefusal } from '@/lib/rate-limit/refusal';
@@ -22,6 +22,10 @@ export async function discoverRecipe(options: DiscoverRecipeOptions) {
   try {
     // Require authentication for AI recipe generation
     const { userId } = await requireAuth('AI recipe generation');
+    // jk-T0g: only listed models run, so the cost of a call can be estimated.
+    if (options.model && !(Object.values(MODELS) as string[]).includes(options.model)) {
+      return { success: false, error: 'This AI model is not available.' };
+    }
     // Per-user limit before the paid LLM call; fails closed when the limiter is down.
     const refusal = await rateLimitRefusal('recipe-generation', userId, 'recipe generation');
     if (refusal) return refusal;

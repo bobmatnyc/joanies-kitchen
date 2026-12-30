@@ -13,6 +13,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 const state = vi.hoisted(() => ({ db: undefined as unknown, userId: null as string | null }));
 
+vi.mock('@/lib/rate-limit/member-limits', () => import('@/lib/rate-limit/__tests__/allow-all'));
 vi.mock('@/lib/session-user', () => ({
   getSessionUserId: async () => state.userId,
   getSessionUser: async () => (state.userId ? { id: state.userId } : null),

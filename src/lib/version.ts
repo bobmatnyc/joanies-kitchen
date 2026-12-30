@@ -5,9 +5,9 @@
  * DO NOT EDIT MANUALLY
  */
 
-export const VERSION = '0.7.12';
-export const BUILD = 261;
-export const BUILD_DATE = '2026-04-11T19:49:22.884Z';
+export const VERSION = '0.7.13';
+export const BUILD = 1;
+export const BUILD_DATE = '2026-12-26T01:47:45.538Z';
 
 export interface VersionInfo {
   version: string;

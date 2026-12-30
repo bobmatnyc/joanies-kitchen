@@ -7,6 +7,7 @@ import { checkAdminAccess } from '@/lib/admin';
 import { invalidateRecipeById } from '@/lib/cache';
 import { db } from '@/lib/db';
 import { recipes } from '@/lib/db/schema';
+import { refreshRecipeSurfaces } from '@/lib/recipe-surfaces';
 import { canonicalUrlOnRestore } from '@/lib/recipes/canonical-url-conflict';
 
 /**
@@ -173,20 +174,18 @@ export async function softDeleteRecipe(recipeId: string): Promise<ActionResult> 
     }
 
     // Soft delete recipe
-    await db
+    const changed = await db
       .update(recipes)
       .set({
         deleted_at: new Date(),
         deleted_by: userId,
       })
-      .where(eq(recipes.id, recipeId));
+      .where(eq(recipes.id, recipeId))
+      .returning({ id: recipes.id, slug: recipes.slug });
 
     // Invalidate cache
-    invalidateRecipeById(recipeId);
-    revalidatePath(`/recipes/${recipeId}`);
-    revalidatePath('/recipes');
+    refreshRecipeSurfaces(changed);
     revalidatePath('/discover');
-    revalidatePath('/shared');
 
     return {
       success: true,
@@ -214,7 +213,7 @@ export async function restoreRecipe(recipeId: string): Promise<ActionResult> {
     }
 
     // Restore recipe by clearing deletion fields
-    await db
+    const changed = await db
       .update(recipes)
       .set({
         deleted_at: null,
@@ -222,14 +221,12 @@ export async function restoreRecipe(recipeId: string): Promise<ActionResult> {
         // #142: released if another live recipe holds it
         canonical_source_url: canonicalUrlOnRestore((r) => eq(r.id, recipeId)),
       })
-      .where(eq(recipes.id, recipeId));
+      .where(eq(recipes.id, recipeId))
+      .returning({ id: recipes.id, slug: recipes.slug });
 
     // Invalidate cache
-    invalidateRecipeById(recipeId);
-    revalidatePath(`/recipes/${recipeId}`);
-    revalidatePath('/recipes');
+    refreshRecipeSurfaces(changed);
     revalidatePath('/discover');
-    revalidatePath('/shared');
 
     return {
       success: true,

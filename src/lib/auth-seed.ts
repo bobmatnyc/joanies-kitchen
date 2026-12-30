@@ -6,8 +6,8 @@ import { users } from '@/lib/db/auth-schema';
 /**
  * Pre-seeding of Auth.js sign-in users — #22.
  *
- * Why: registration is closed, so a person can sign in only after an
- * operator seeds a `users` row with their Google email. Seeding the row with
+ * Why: an operator can give a person a `users` row before their first
+ * sign-in, which also admits them while registration is closed. Seeding it with
  * an existing (Clerk-era) user id keeps all of that user's data attached.
  * The id and email are passed on the command line so no PII is committed.
  * What: `parseSeedArgs` validates `--id`, `--email`, `--admin`, `--dry-run`

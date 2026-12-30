@@ -12,6 +12,7 @@ import {
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { getUserInventory } from '@/app/actions/inventory';
+import { SignInLink } from '@/components/auth/SignInLink';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -272,9 +273,7 @@ export function InventoryMatchSection({
             Sign in to see which ingredients you already have in your fridge!
           </p>
           <Button asChild className="w-full bg-jk-sage hover:bg-jk-sage/90">
-            <Link href={`/sign-in?redirect=/recipes/${recipeId}`}>
-              Sign in to see what you have
-            </Link>
+            <SignInLink>Sign in to see what you have</SignInLink>
           </Button>
         </CardContent>
       </Card>

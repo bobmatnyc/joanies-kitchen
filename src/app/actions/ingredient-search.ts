@@ -20,8 +20,9 @@ import {
 import { recipes } from '@/lib/db/schema';
 import { applyConsolidation, getVariantsForCanonical } from '@/lib/ingredients/consolidation-map';
 import { rankAndDedupeSuggestions } from '@/lib/ingredients/suggestion-ranking';
-import { isPublicRecipe, publicRecipe, systemRecipe } from '@/lib/recipe-public';
+import { publicOrOwnRecipe } from '@/lib/recipe-public';
 import { RECIPE_SHAPE_VERSION, toPublicRecipe } from '@/lib/recipe-public-shape';
+import { isRecipeViewable, keepVisible } from '@/lib/recipe-visibility';
 import { type RecipeWithSimilarity, rankRecipes } from '@/lib/search';
 import {
   boundedListLimit,
@@ -187,6 +188,7 @@ export async function searchRecipesByIngredients(
       offset: boundedOffset(options?.offset),
     });
     const userId = await getSessionUserId();
+    const visible = publicOrOwnRecipe(validatedOptions.includePrivate ? userId : null);
 
     // Generate cache key
     const cacheKey = generateIngredientSearchKey(validIngredients, {
@@ -203,7 +205,9 @@ export async function searchRecipesByIngredients(
           `[Cache HIT] Ingredient search: ${validIngredients.slice(0, 3).join(', ')} (saved ~500-1000ms)`
         );
       }
-      return cached;
+      const current = await keepVisible(cached.recipes, visible);
+      const removed = cached.recipes.length - current.length;
+      return { ...cached, recipes: current, totalCount: cached.totalCount - removed };
     }
 
     // Normalize ingredient names (lowercase, trim)
@@ -325,19 +329,7 @@ export async function searchRecipesByIngredients(
     const conditions: SQL[] = [inArray(recipes.id, matchedRecipeIds)];
 
     // Access control filter
-    if (!validatedOptions.includePrivate || !userId) {
-      // Only public or system recipes
-      const visibilityCondition = or(publicRecipe, systemRecipe);
-      if (visibilityCondition) {
-        conditions.push(visibilityCondition);
-      }
-    } else {
-      // Include user's private recipes + public/system recipes
-      const visibilityCondition = or(publicRecipe, systemRecipe, eq(recipes.user_id, userId));
-      if (visibilityCondition) {
-        conditions.push(visibilityCondition);
-      }
-    }
+    conditions.push(visible);
 
     // Apply additional filters
     if (validatedOptions.cuisine) {
@@ -784,21 +776,8 @@ export async function getRecipeIngredients(recipeId: string): Promise<RecipeIngr
       };
     }
 
-    const userId = await getSessionUserId();
-
-    // Check if user has access to this recipe
-    const recipe = await db.select().from(recipes).where(eq(recipes.id, recipeId)).limit(1);
-
-    if (recipe.length === 0) {
-      return {
-        success: false,
-        ingredients: [],
-        error: 'Recipe not found',
-      };
-    }
-
     // #134: a hidden recipe answers exactly like a missing one; a distinct error is an existence oracle.
-    if (!isPublicRecipe(recipe[0]) && recipe[0].user_id !== userId) {
+    if (!(await isRecipeViewable(recipeId))) {
       return {
         success: false,
         ingredients: [],

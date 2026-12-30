@@ -77,8 +77,8 @@ beforeEach(async () => {
   await client.exec(
     'DELETE FROM "recipes"; DELETE FROM "recipe_discovery_run_items"; DELETE FROM "recipe_discovery_runs";'
   );
-  await client.exec(`INSERT INTO "recipes" (id, user_id, name, ingredients, instructions, source, is_public)
-    VALUES ('seed-1', 'system', 'Chicken Soup', '[]', '[]', 'https://www.a.com/chicken-soup/', true)`);
+  await client.exec(`INSERT INTO "recipes" (id, user_id, name, ingredients, instructions, source, is_public, moderation_status)
+    VALUES ('seed-1', 'system', 'Chicken Soup', '[]', '[]', 'https://www.a.com/chicken-soup/', true, 'approved')`);
   state.duringLookup = undefined;
   for (const level of ['log', 'warn', 'error'] as const) {
     vi.spyOn(console, level).mockImplementation(() => undefined);
@@ -204,8 +204,8 @@ describe('AutonomousRecipeIngestionService canonical URL conflict (#142 D09)', (
   /** Another user's private recipe: the #135 pre-checks cannot see it, so the insert hits the index. */
   const seedHolder = (name: string) =>
     client.exec(`INSERT INTO "recipes" (id, user_id, name, ingredients, instructions, source,
-        canonical_source_url, is_public)
-      VALUES ('held-1', 'other-1', '${name}', '[]', '[]', 'https://c.com/stew', 'https://c.com/stew', false)`);
+        canonical_source_url, is_public, moderation_status)
+      VALUES ('held-1', 'other-1', '${name}', '[]', '[]', 'https://c.com/stew', 'https://c.com/stew', false, 'approved')`);
   /** Every recipe stored under the held URL, keyed or not. */
   const rowsAtHeldUrl = async () =>
     (

@@ -70,6 +70,10 @@ export function pickRecipeWriteFields(data: object, isAdmin: boolean): Partial<N
   for (const key of keys) {
     if (present(source, key)) picked[key] = source[key];
   }
+  // The column is plain text and the page shows it, so only the three known values pass.
+  if (present(picked, 'difficulty') && picked.difficulty !== null) {
+    if (!['easy', 'medium', 'hard'].includes(picked.difficulty as string)) delete picked.difficulty;
+  }
   // #142: the column follows `source` on create, update and copy; never client-supplied.
   if (present(picked, 'source')) {
     const value = picked.source;

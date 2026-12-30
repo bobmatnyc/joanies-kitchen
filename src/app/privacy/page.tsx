@@ -16,7 +16,7 @@ export const metadata: Metadata = {
   alternates: { canonical: '/privacy' },
 };
 
-const EFFECTIVE_DATE = 'December 26, 2026';
+const EFFECTIVE_DATE = 'December 30, 2026';
 
 export default function PrivacyPage() {
   return (
@@ -30,8 +30,10 @@ export default function PrivacyPage() {
 
       <LegalSection title="Information from Google sign-in">
         <p>
-          Google is the only sign-in method. Registration is currently closed, so only accounts we
-          have set up in advance can sign in. When you sign in, we store:
+          Google is the only sign-in method. While registration is open, anyone with a Google
+          account whose email address Google has verified can create an account by signing in. The
+          sign-in page says when registration is closed; existing accounts can still sign in then.
+          The first time you sign in, we store:
         </p>
         <ul className="list-disc pl-6 space-y-1">
           <li>your name, email address and profile picture URL, as provided by Google;</li>
@@ -42,6 +44,12 @@ export default function PrivacyPage() {
           </li>
           <li>the date your account was created and whether it has administrator access.</li>
         </ul>
+        <p>
+          The first time you save a favorite or collection, or view a recipe while signed in, we
+          also create a profile from your Google name and picture. If Google gives no name, the
+          username comes from the part of your email address before the @. The profile is public
+          unless you change that in Edit Profile.
+        </p>
         <p>We do not receive or store your Google password.</p>
         <p>
           Joanie&apos;s Kitchen&apos;s use and transfer to any other app of information received
@@ -82,8 +90,10 @@ export default function PrivacyPage() {
       <LegalSection title="Cookies and browser storage">
         <ul className="list-disc pl-6 space-y-1">
           <li>
-            <strong>Session cookie</strong> (<code>authjs.session-token</code>): an encrypted token
-            that keeps you signed in for up to 7 days.
+            <strong>Session cookies</strong> (<code>authjs.session-token</code> and{' '}
+            <code>authjs.session-id</code>): an encrypted token and a session number that together
+            keep you signed in, for up to 7 days after your last visit and at most 400 days after
+            you signed in. Signing out ends the session in this browser.
           </li>
           <li>
             <strong>Sign-in security cookies</strong> (<code>authjs.csrf-token</code>,{' '}
@@ -164,6 +174,22 @@ export default function PrivacyPage() {
         </p>
       </LegalSection>
 
+      <LegalSection title="Suspended accounts">
+        <p>
+          If we suspend an account, we record the reason, the date and the administrator who did it,
+          and the same when we lift the suspension. The account&apos;s recipes, comments and profile
+          are hidden while it is suspended, not deleted.
+        </p>
+        <p>
+          We also store one-way hashes of the account&apos;s Google account identifier and email
+          address, so that deleting the account and signing up again does not end the suspension. If
+          the account is deleted, its suspension record (internal user identifier, reason, date,
+          administrator and hashes) stays for as long as the suspension is in force. When we lift a
+          suspension, we erase the hashes. The rest of the record is deleted with the account, or at
+          once if the account is already deleted.
+        </p>
+      </LegalSection>
+
       {/* D7c: confirm with counsel. The 30-day window is chosen to sit inside the GDPR
           one-month response window and the CCPA 45-day window. Counsel has not confirmed either
           figure or whether those laws apply to this site, so the public text states only our own
@@ -186,10 +212,15 @@ export default function PrivacyPage() {
             the account is hidden and held for a 30-day grace period, during which you can ask us to
             restore it;
           </li>
-          <li>after the grace period, the account and its data are permanently deleted;</li>
+          <li>
+            after the grace period, the account and its data are permanently deleted, except the
+            record of a suspension that is still in force;
+          </li>
           <li>
             you choose what happens to your public recipes: they are deleted (the default), or kept
-            and shown as written by &quot;deleted user&quot;;
+            and shown as written by &quot;deleted user&quot;. While an account is suspended, its
+            recipes stay hidden, and if the grace period ends during the suspension they are deleted
+            whatever you chose;
           </li>
           <li>
             your private recipes, uploaded images, and your comments and ratings on other

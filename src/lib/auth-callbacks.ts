@@ -2,28 +2,29 @@ import type { Account, Profile, User } from 'next-auth';
 import type { JWT } from 'next-auth/jwt';
 import { isWithinGracePeriod } from '@/lib/account-deletion';
 import { issueUndoToken } from '@/lib/account-deletion/undo-token';
-import { isEnvAdminEmail } from '@/lib/auth-env';
+import { isEnvAdminEmail, isRegistrationOpen } from '@/lib/auth-env';
 import {
-  findPendingDeletionByEmail,
-  findUserIdByEmail,
+  findSignInUser,
   getUserSessionState,
   grantUserAdmin,
   normalizeEmail,
 } from '@/lib/auth-users';
+import { isSignInSuspended, isUserSuspended } from '@/lib/suspension/check';
 
 /**
  * Auth.js callbacks that need the database — #22.
  *
- * Why: registration is closed (issue #22 §9 Q1) and the admin flag lives in
- * `users.is_admin`. These callbacks run in Node only (`src/auth.ts`); the
- * edge middleware never imports this file.
- * What: `authorizeSignIn` admits a Google login only when its verified email
- * matches a pre-seeded `users` row or is listed in AUTH_ADMIN_EMAILS;
+ * Why: who may sign in depends on the database (existing users, pending
+ * deletions), and the admin flag lives in `users.is_admin`. These callbacks run
+ * in Node only (`src/auth.ts`); the edge middleware never imports this file.
+ * What: `authorizeSignIn` admits a Google login with a verified email when it
+ * belongs to an existing user or registration is open (`isRegistrationOpen`);
  * `refreshAdminClaim` sets `is_admin` for a listed email at sign-in and
  * copies `is_admin` into the JWT at most every ADMIN_CLAIM_TTL_MS. Both fail
  * closed. #103: a user with a pending account deletion gets no session —
  * sign-in redirects to the undo page and the refresh ends an existing JWT.
  * Test: `src/lib/__tests__/auth-callbacks.test.ts`,
+ * `src/lib/__tests__/open-registration.test.ts`,
  * `src/lib/account-deletion/__tests__/account-deletion.test.ts`
  */
 
@@ -39,15 +40,27 @@ interface SignInParams {
   profile?: Profile | null;
 }
 
+/** The sign-in page shows the message for `error` (see `ERROR_MESSAGES` there). */
+function refuse(
+  error: 'AccountSuspended' | 'EmailNotVerified' | 'OAuthAccountNotLinked' | 'RegistrationClosed'
+) {
+  return `/sign-in?error=${error}`;
+}
+
 /**
- * Returns true only for a Google account whose verified email belongs to a
- * pre-seeded user or is listed in AUTH_ADMIN_EMAILS. A missing email, an unverified email, an unknown email,
- * another provider, or a database error all return false (Auth.js then
- * redirects to `/sign-in?error=AccessDenied`).
+ * Decides whether a login may proceed: true admits it; false (Auth.js then
+ * redirects to `/sign-in?error=AccessDenied`) or a redirect path refuses it.
  *
- * #103: a user with a pending deletion is refused a session. Inside the grace
- * period the callback returns the undo page URL with a signed undo token
- * (Auth.js redirects there without signing in); after it, false.
+ * Every login, returning users included, needs Google as the provider and an
+ * email Google reports as verified. Then:
+ * - a suspended identity is refused, also when its account was deleted since;
+ * - an email whose user already has another Google account is refused, so a
+ *   reassigned address cannot take that account over, nor undo its deletion;
+ * - #103: a user with a pending deletion gets no session: inside the grace
+ *   period the undo page URL with a signed token, after it false;
+ * - any other existing user is admitted, whether registration is open or not;
+ * - a new user is admitted when registration is open, or listed in AUTH_ADMIN_EMAILS.
+ * A database error returns false.
  */
 export async function authorizeSignIn({
   user,
@@ -55,44 +68,46 @@ export async function authorizeSignIn({
   profile,
 }: SignInParams): Promise<boolean | string> {
   // #22: Google is the only provider; anything else is refused.
-  if (account?.provider !== 'google') return false;
+  if (account?.provider !== 'google' || !account.providerAccountId) return false;
 
-  // #22: email linking is only safe for an address Google has verified.
-  if (profile?.email_verified !== true) return false;
+  // #22: matching by email is only safe for an address Google has verified.
+  if (profile?.email_verified !== true) return refuse('EmailNotVerified');
 
   const email = normalizeEmail(user?.email ?? profile?.email);
   if (!email) return false;
 
   try {
-    // #103: checked before the admin shortcut so no email bypasses it.
-    const pending = await findPendingDeletionByEmail(email);
-    if (pending) {
-      if (!isWithinGracePeriod(pending.requestedAt)) return false;
+    const existing = await findSignInUser(account.providerAccountId, email);
+    // Checked first, so neither the undo link nor the admin shortcut below bypasses it.
+    if (
+      await isSignInSuspended({
+        userId: existing?.userId,
+        googleId: account.providerAccountId,
+        email,
+      })
+    ) {
+      return refuse('AccountSuspended');
+    }
+    if (existing) {
+      if (existing.match === 'other-identity') return refuse('OAuthAccountNotLinked');
+      if (!existing.deletionRequestedAt) return true;
+      // #103: checked before the admin shortcut so no email bypasses it.
+      if (!isWithinGracePeriod(existing.deletionRequestedAt)) return false;
       const token = issueUndoToken({
-        userId: pending.userId,
-        requestedAtMs: pending.requestedAt.getTime(),
+        userId: existing.userId,
+        requestedAtMs: existing.deletionRequestedAt.getTime(),
       });
       return `${UNDO_DELETION_PATH}?token=${encodeURIComponent(token)}`;
     }
   } catch (error) {
-    // #103: fail closed — an unknown deletion state must not admit a login.
-    console.error('[auth] deletion-state lookup failed; denying sign-in:', error);
-    return false;
-  }
-
-  // #22 (A06): a listed admin email may sign in without a seeded row. It is
-  // checked only after the provider and verified-email gates above.
-  if (isEnvAdminEmail(email)) return true;
-
-  try {
-    // #22: closed registration — only pre-seeded emails may sign in.
-    const userId = await findUserIdByEmail(email);
-    return userId !== null;
-  } catch (error) {
-    // #22: fail closed — a DB error must never admit a login.
+    // #22, #103: fail closed — an unknown user or deletion state must not admit a login.
     console.error('[auth] sign-in lookup failed; denying sign-in:', error);
     return false;
   }
+
+  // #22 (A06): a listed admin email may sign in without an existing row.
+  if (isEnvAdminEmail(email) || isRegistrationOpen()) return true;
+  return refuse('RegistrationClosed');
 }
 
 interface JwtParams {
@@ -144,6 +159,8 @@ export async function refreshAdminClaim({
     if (state === null) return null;
     // #103: a pending account deletion ends the session.
     if (state.deletionPending) return null;
+    // #22: so does a suspension. Server code already refused the user (`getSessionUser`).
+    if (await isUserSuspended(token.sub)) return null;
     token.isAdmin = state.isAdmin;
     token.adminCheckedAt = now;
   } catch (error) {

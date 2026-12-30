@@ -1,6 +1,6 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, type SQL, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
-import { users } from '@/lib/db/auth-schema';
+import { accounts, users } from '@/lib/db/auth-schema';
 
 /**
  * Database reads behind Auth.js sign-in and admin checks — #22.
@@ -17,6 +17,49 @@ import { users } from '@/lib/db/auth-schema';
 export function normalizeEmail(email: string | null | undefined): string | null {
   const trimmed = email?.trim().toLowerCase();
   return trimmed ? trimmed : null;
+}
+
+/** SQL condition: `users.email` equals this email, ignoring letter case and outer spaces. */
+export function emailMatches(email: string): SQL {
+  return sql`lower(${users.email}) = ${normalizeEmail(email)}`;
+}
+
+/** #22: the existing user a Google login belongs to, and how it was found. */
+export interface SignInUser {
+  userId: string;
+  deletionRequestedAt: Date | null;
+  /**
+   * `linked`: this Google account already belongs to the user.
+   * `unlinked`: the email matches a user who has no Google account yet (pre-seeded).
+   * `other-identity`: the email matches a user who has a different Google account.
+   */
+  match: 'linked' | 'unlinked' | 'other-identity';
+}
+
+/**
+ * #22: finds the user for a Google account id (`sub`), then for its email.
+ * The id wins: it never changes or moves to another person, an email can.
+ * Returns null when neither is known. Throws on DB error.
+ */
+export async function findSignInUser(googleId: string, email: string): Promise<SignInUser | null> {
+  const fields = { userId: users.id, deletionRequestedAt: users.deletion_requested_at };
+  const [linked] = await db
+    .select(fields)
+    .from(accounts)
+    .innerJoin(users, eq(accounts.userId, users.id))
+    .where(and(eq(accounts.provider, 'google'), eq(accounts.providerAccountId, googleId)))
+    .limit(1);
+  if (linked) return { ...linked, match: 'linked' };
+
+  const [byEmail] = await db
+    .select({ ...fields, otherId: accounts.providerAccountId })
+    .from(users)
+    .leftJoin(accounts, and(eq(accounts.userId, users.id), eq(accounts.provider, 'google')))
+    .where(emailMatches(email))
+    .limit(1);
+  if (!byEmail) return null;
+  const { otherId, ...user } = byEmail;
+  return { ...user, match: otherId === null ? 'unlinked' : 'other-identity' };
 }
 
 /** Returns the id of the `users` row with this (normalized) email, or null. Throws on DB error. */

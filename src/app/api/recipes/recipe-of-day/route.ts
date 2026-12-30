@@ -4,13 +4,13 @@
  * Returns today's featured "Recipe of the Day" with chef info.
  *
  * Resolution order:
- *   1. recipe_of_the_day row for today's date
+ *   1. recipe_of_the_day row for today's date, when its recipe is public
  *   2. Fallback: most recently added public recipe with a no-waste/zero-waste tag
  *
  * Response includes: recipe fields + chef name + chef profile_image_url
  */
 
-import { and, desc, eq, isNull, like, or } from 'drizzle-orm';
+import { and, desc, eq, like, or } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { recipeOfTheDay } from '@/lib/db/autonomous-scraper-schema';
@@ -83,7 +83,7 @@ export async function GET() {
         })
         .from(recipes)
         .leftJoin(chefs, eq(recipes.chef_id, chefs.id))
-        .where(and(eq(recipes.id, featuredRow.recipe_id), isNull(recipes.deleted_at)))
+        .where(and(eq(recipes.id, featuredRow.recipe_id), publicRecipe))
         .limit(1);
 
       if (row) {
@@ -133,7 +133,6 @@ export async function GET() {
       .where(
         and(
           publicRecipe,
-          isNull(recipes.deleted_at),
           or(
             ...noWasteConditions,
             // Also accept any scraped system recipe
@@ -155,7 +154,7 @@ export async function GET() {
         })
         .from(recipes)
         .leftJoin(chefs, eq(recipes.chef_id, chefs.id))
-        .where(and(publicRecipe, isNull(recipes.deleted_at)))
+        .where(publicRecipe)
         .orderBy(desc(recipes.created_at))
         .limit(1)
         .then((rows) => rows[0] ?? null);

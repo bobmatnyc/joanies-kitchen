@@ -22,6 +22,8 @@ export interface PaidCallRefusal {
   success: false;
   error: string;
   errorCode: PaidCallBlockedCode;
+  /** jk-T0g: set with `AI_BUDGET_REACHED`. */
+  retryAfterSec?: number;
 }
 
 /** Null when the verdict allows the call; otherwise the refusal to return. */
@@ -42,6 +44,12 @@ export function refusalFor(verdict: RateLimitResult, feature: string): RateLimit
   };
 }
 
+/** True when a server action's result is a limiter refusal, so a route can answer 429 or 503. */
+export function isRateLimitRefusal(result: object): result is RateLimitRefusal {
+  const code = 'errorCode' in result ? result.errorCode : undefined;
+  return code === 'RATE_LIMITED' || code === 'LIMITER_UNAVAILABLE';
+}
+
 /** Counts one call against the caller's bucket; a refusal means no paid call may run. */
 export async function rateLimitRefusal(
   bucket: RateLimitBucket,
@@ -54,17 +62,23 @@ export async function rateLimitRefusal(
 /** The cost-ceiling refusal with its typed code, or null for any other error. */
 export function paidCallRefusal(error: unknown): PaidCallRefusal | null {
   if (!isPaidCallBlocked(error)) return null;
-  return { success: false, error: error.message, errorCode: error.code };
+  return {
+    success: false,
+    error: error.message,
+    errorCode: error.code,
+    ...(error.retryAfterSec ? { retryAfterSec: error.retryAfterSec } : {}),
+  };
 }
 
-/** API routes: 429 with Retry-After over the limit, 503 for an outage (as `/api/search/semantic`). */
+/** API routes: 429 with Retry-After over a limit or an AI share, 503 for an outage (as `/api/search/semantic`). */
 export function refusalResponse(refusal: RateLimitRefusal | PaidCallRefusal): NextResponse {
   const body = { ...refusal, details: refusal.error };
-  if (refusal.errorCode === 'RATE_LIMITED') {
+  if (refusal.errorCode === 'RATE_LIMITED' || refusal.errorCode === 'AI_BUDGET_REACHED') {
     return NextResponse.json(body, {
       status: 429,
-      headers: { 'Retry-After': String(refusal.retryAfterSec) },
+      headers: { 'Retry-After': String(refusal.retryAfterSec ?? 3600) },
     });
   }
-  return NextResponse.json(body, { status: 503 });
+  const status = refusal.errorCode === 'AI_INPUT_TOO_LONG' ? 413 : 503;
+  return NextResponse.json(body, { status });
 }

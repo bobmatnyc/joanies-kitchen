@@ -85,14 +85,17 @@ beforeEach(async () => {
   for (const t of ['collection_recipes', 'favorites', 'collections', 'user_profiles', 'recipes']) {
     await client.exec(`DELETE FROM "${t}";`);
   }
-  await db().insert(schema.recipes).values({
-    id: RECIPE,
-    user_id: OTHER,
-    name: 'Public recipe',
-    ingredients: '["1 cup water"]',
-    instructions: '[]',
-    is_public: true,
-  });
+  await db()
+    .insert(schema.recipes)
+    .values({
+      id: RECIPE,
+      user_id: OTHER,
+      name: 'Public recipe',
+      ingredients: '["1 cup water"]',
+      instructions: '[]',
+      is_public: true,
+      moderation_status: 'approved' as const,
+    });
   state.sessionUserId.mockResolvedValue(OWNER);
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });

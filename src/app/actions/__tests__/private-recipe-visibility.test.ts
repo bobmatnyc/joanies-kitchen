@@ -33,6 +33,7 @@ const state = vi.hoisted(() => ({
   embeddingStored: true,
 }));
 
+vi.mock('@/lib/rate-limit/member-limits', () => import('@/lib/rate-limit/__tests__/allow-all'));
 // #57: these tests cover other behaviour; the daily-cap guard has its own PGlite tests.
 vi.mock('@/lib/costs/daily-cap', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/costs/daily-cap')>()),
@@ -140,6 +141,7 @@ function recipeRow(id: string, userId: string, isPublic: boolean, name: string, 
     ingredients: '[]',
     instructions: '[]',
     is_public: isPublic,
+    moderation_status: 'approved' as const,
     is_system_recipe: false,
     source: source ?? null,
     fork_count: 0,
@@ -252,9 +254,7 @@ const PATHS: ReadPath[] = [
     name: 'SimilarRecipesSection — P as the source recipe',
     run: () => SimilarRecipesSection({ slugOrId: P, limit: 10 }),
     sees: (r) => r?.props.initialResult.success === true,
-    // #128: getRecipe denies an admin another user's private recipe, so the page
-    // shows no section there; the section is never looser than the action.
-    admitted: (r, role) => (role === 'admin' ? r === null : r?.props.initialResult.success),
+    // An admin reads every recipe (`recipe-public.ts`), so the page shows the section.
     normalize: (r) => r?.props.initialResult ?? null,
   },
   {

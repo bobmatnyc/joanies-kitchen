@@ -6,7 +6,7 @@
  * Test: `src/lib/rate-limit/__tests__/rate-limit.test.ts`
  */
 
-import { sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import { usageCounters } from '@/lib/db/usage-counters-schema';
 
@@ -53,4 +53,61 @@ export async function incrementCounter(
   const count = rows[0]?.count;
   if (typeof count !== 'number') throw new Error('usage_counters upsert returned no row');
   return count;
+}
+
+/**
+ * jk-T0e: takes `amount` units from a window that holds `limit` units.
+ *
+ * Why: a weighted limit (bytes, micro-dollars) must not record units that were
+ * refused, and two parallel calls must not both take the last free units.
+ * What: one upsert whose UPDATE runs only while `count + amount <= limit`. Postgres
+ * re-evaluates that test on the locked row, so concurrent calls queue. Returns
+ * false, with nothing written, when the units do not fit.
+ * Test: `parallel requests cannot both take the last unit`
+ */
+export async function reserveUnits(
+  db: UsageDb,
+  bucket: string,
+  key: string,
+  start: Date,
+  amount: number,
+  limit: number
+): Promise<boolean> {
+  if (amount > limit) return false;
+  const rows = await db
+    .insert(usageCounters)
+    .values({ bucket, key, window_start: start, count: amount })
+    .onConflictDoUpdate({
+      target: [usageCounters.bucket, usageCounters.key, usageCounters.window_start],
+      set: {
+        count: sql`${usageCounters.count} + ${amount}::integer`,
+        updated_at: sql`now()`,
+      },
+      setWhere: sql`${usageCounters.count} + ${amount}::integer <= ${limit}::integer`,
+    })
+    .returning({ count: usageCounters.count });
+  return rows.length > 0;
+}
+
+/** jk-T0e: adds a signed `delta` to an existing window, never below zero and with no limit test. */
+export async function adjustUnits(
+  db: UsageDb,
+  bucket: string,
+  key: string,
+  start: Date,
+  delta: number
+): Promise<void> {
+  await db
+    .update(usageCounters)
+    .set({
+      count: sql`greatest(${usageCounters.count} + ${delta}::integer, 0)`,
+      updated_at: sql`now()`,
+    })
+    .where(
+      and(
+        eq(usageCounters.bucket, bucket),
+        eq(usageCounters.key, key),
+        eq(usageCounters.window_start, start)
+      )
+    );
 }

@@ -8,6 +8,7 @@ import { type PublicRecipe, toPublicRecipe } from '@/lib/recipe-public-shape';
 import {
   findViewableRecipe,
   getRecipeViewer,
+  isRecipeViewable,
   recipeVisibilityCondition,
 } from '@/lib/recipe-visibility';
 import { getSessionUserId } from '@/lib/session-user';
@@ -145,6 +146,8 @@ export async function getRecentlyViewedRecipes(limit: number = 10): Promise<Publ
  */
 export async function getRecipeViewCount(recipeId: string): Promise<number> {
   try {
+    if (!(await isRecipeViewable(recipeId))) return 0;
+
     const [result] = await db
       .select({
         count: sql<number>`count(*)::int`,
@@ -169,6 +172,10 @@ export async function getRecipeViewStats(recipeId: string): Promise<{
   recentViews: number; // Last 7 days
 }> {
   try {
+    if (!(await isRecipeViewable(recipeId))) {
+      return { totalViews: 0, uniqueViewers: 0, recentViews: 0 };
+    }
+
     // Get total views
     const [totalResult] = await db
       .select({
@@ -223,13 +230,20 @@ export async function getUserViewHistory(
       return { recipes: [], total: 0 };
     }
 
+    // #41: drop viewed recipes the viewer can no longer read, from the list and the total.
+    const viewed = and(
+      eq(recipeViews.user_id, userId),
+      recipeVisibilityCondition(await getRecipeViewer())
+    );
+
     // Get total count
     const [countResult] = await db
       .select({
         count: sql<number>`count(DISTINCT ${recipeViews.recipe_id})::int`,
       })
       .from(recipeViews)
-      .where(eq(recipeViews.user_id, userId));
+      .innerJoin(recipes, eq(recipeViews.recipe_id, recipes.id))
+      .where(viewed);
 
     const total = countResult?.count || 0;
 
@@ -241,13 +255,7 @@ export async function getUserViewHistory(
       })
       .from(recipeViews)
       .innerJoin(recipes, eq(recipeViews.recipe_id, recipes.id))
-      .where(
-        and(
-          eq(recipeViews.user_id, userId),
-          // #41: drop viewed recipes the viewer can no longer read.
-          recipeVisibilityCondition(await getRecipeViewer())
-        )
-      )
+      .where(viewed)
       .groupBy(recipes.id)
       .orderBy(desc(sql`MAX(${recipeViews.viewed_at})`))
       .limit(limit)

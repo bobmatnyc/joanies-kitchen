@@ -4,6 +4,7 @@ import { Send } from 'lucide-react';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { toast } from 'sonner';
 import { addRecipeComment } from '@/app/actions/social';
+import { SignInLink } from '@/components/auth/SignInLink';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
@@ -105,7 +106,7 @@ export function CommentInput({
       <div className="rounded-lg border border-border bg-muted/30 p-6 text-center">
         <p className="text-sm text-muted-foreground mb-3">Sign in to leave a comment</p>
         <Button asChild size="sm">
-          <a href="/sign-in">Sign In</a>
+          <SignInLink>Sign In</SignInLink>
         </Button>
       </div>
     );

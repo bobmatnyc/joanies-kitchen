@@ -19,7 +19,7 @@ describe('GET /api/health', () => {
     vi.unstubAllEnvs();
   });
 
-  it('returns 200 and ok when SELECT 1 succeeds', async () => {
+  it('returns 200 and ok when the query succeeds', async () => {
     execute.mockResolvedValue({ rows: [{ '?column?': 1 }] });
     const res = await GET();
     const body = await res.json();

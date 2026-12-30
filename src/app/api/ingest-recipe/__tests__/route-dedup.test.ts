@@ -120,9 +120,9 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await client.exec('DELETE FROM "recipes"; DELETE FROM "usage_counters";');
-  await client.exec(`INSERT INTO "recipes" (id, user_id, name, ingredients, instructions, source, slug, is_public)
-    VALUES ('seed-1', 'someone', 'Chicken Soup', '[]', '[]', 'https://www.a.com/chicken-soup/', 'chicken-soup', true),
-           ('seed-2', 'someone', 'Chicken Soup', '[]', '[]', 'https://z.com/soup', 'chicken-soup-2', true)`);
+  await client.exec(`INSERT INTO "recipes" (id, user_id, name, ingredients, instructions, source, slug, is_public, moderation_status)
+    VALUES ('seed-1', 'someone', 'Chicken Soup', '[]', '[]', 'https://www.a.com/chicken-soup/', 'chicken-soup', true, 'approved'),
+           ('seed-2', 'someone', 'Chicken Soup', '[]', '[]', 'https://z.com/soup', 'chicken-soup-2', true, 'approved')`);
   state.scraped = [];
   state.titles = {};
   state.dedupError = undefined;

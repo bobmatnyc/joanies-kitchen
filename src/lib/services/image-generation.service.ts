@@ -110,7 +110,9 @@ async function fetchDalleImageUrl(prompt: string): Promise<string> {
   if (!apiKey) throw new Error('OPENAI_API_KEY not set');
 
   // #57: daily cost ceiling hard stop before the paid call.
-  await assertWithinDailyCap();
+  const ticket = await assertWithinDailyCap({
+    call: { provider: 'openai', operation: 'images.dall-e-3' },
+  });
   const response = await fetch('https://api.openai.com/v1/images/generations', {
     method: 'POST',
     headers: {
@@ -134,6 +136,7 @@ async function fetchDalleImageUrl(prompt: string): Promise<string> {
 
   const data = (await response.json()) as { data: Array<{ url: string }> };
   await trackCost({
+    ticket,
     provider: 'openai',
     operation: 'images.dall-e-3',
     units: data.data?.length || 1,

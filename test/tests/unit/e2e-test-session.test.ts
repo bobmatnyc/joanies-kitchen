@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ADMIN_CLAIM_TTL_MS, refreshAdminClaim } from '@/lib/auth-callbacks';
 import {
   assertTestAuthAllowed,
-  mintTestSessionCookie,
+  mintTestSessionCookies,
   neonTestUserStore,
   prepareTestSession,
   removeTestUser,
@@ -48,7 +48,7 @@ describe('assertTestAuthAllowed', () => {
   });
 
   it('refuses to mint a cookie under production NODE_ENV', async () => {
-    await expect(mintTestSessionCookie({ ...ok, NODE_ENV: 'production' }, LOCAL)).rejects.toThrow(
+    await expect(mintTestSessionCookies({ ...ok, NODE_ENV: 'production' }, LOCAL)).rejects.toThrow(
       /production/
     );
   });
@@ -58,10 +58,15 @@ describe('assertTestAuthAllowed', () => {
   });
 });
 
-describe('mintTestSessionCookie', () => {
+describe('mintTestSessionCookies', () => {
   it('mints a session JWT that Auth.js decodes with the same secret', async () => {
-    const cookie = await mintTestSessionCookie(ok, LOCAL, 1_000_000);
-    expect(cookie).toMatchObject({ name: 'authjs.session-token', domain: 'localhost' });
+    const [id, cookie] = await mintTestSessionCookies(ok, LOCAL, 1_000_000);
+    expect(id).toMatchObject({ value: '1', domain: 'localhost' });
+    expect(id.name).toMatch(/^authjs\.session-id\.[0-9a-f]{40}$/);
+    expect(cookie).toMatchObject({
+      name: id.name.replace('session-id', 'session-token'),
+      domain: 'localhost',
+    });
     const token = await decode({ token: cookie.value, secret: ok.AUTH_SECRET, salt: cookie.name });
     expect(token).toMatchObject({ sub: TEST_USER.id, isAdmin: false });
   });
@@ -75,7 +80,7 @@ describe('prepareTestSession', () => {
 
   it('keeps the session alive past the admin-claim TTL because it seeds the user row', async () => {
     const mintedAt = 1_000_000;
-    const cookie = await prepareTestSession(ok, LOCAL, getFakeStore, mintedAt);
+    const [, cookie] = await prepareTestSession(ok, LOCAL, getFakeStore, mintedAt);
     const token = (await decode({
       token: cookie.value,
       secret: ok.AUTH_SECRET,

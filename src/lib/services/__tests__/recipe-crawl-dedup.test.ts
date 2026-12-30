@@ -86,8 +86,8 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await client.exec('DELETE FROM "recipes";');
-  await client.exec(`INSERT INTO "recipes" (id, user_id, name, ingredients, instructions, source, is_public)
-    VALUES ('seed-1', 'system', 'Chicken Soup', '[]', '[]', 'https://www.a.com/chicken-soup/', true)`);
+  await client.exec(`INSERT INTO "recipes" (id, user_id, name, ingredients, instructions, source, is_public, moderation_status)
+    VALUES ('seed-1', 'system', 'Chicken Soup', '[]', '[]', 'https://www.a.com/chicken-soup/', true, 'approved')`);
   state.scraped = [];
   state.titles = {};
   for (const level of ['log', 'warn', 'error'] as const) {

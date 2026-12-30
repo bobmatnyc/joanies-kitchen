@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { encode } from 'next-auth/jwt';
 import { configureLocalNeonProxy } from '../../../../src/lib/db/local-neon';
+import { sessionCookies, startSignIn } from '../../../../src/lib/session-cookies';
 
 /**
  * Test-only NextAuth session minting for the E2E auth setup.
@@ -11,8 +12,8 @@ import { configureLocalNeonProxy } from '../../../../src/lib/db/local-neon';
  * signed session with no test-only code in the application.
  * What: `assertTestAuthAllowed` refuses unless E2E_TEST_AUTH=1, NODE_ENV and
  * VERCEL_ENV are not "production", and the target is a loopback URL.
- * `mintTestSessionCookie` encodes a JWT the app's middleware and `auth()`
- * accept, under the cookie name Auth.js uses for that URL's scheme.
+ * `mintTestSessionCookies` returns the session id cookie and a JWT that the
+ * app's middleware and `auth()` accept, under the names for that URL's scheme.
  * Test: `test/tests/unit/e2e-test-session.test.ts`
  */
 
@@ -48,13 +49,6 @@ export function assertTestAuthAllowed(env: Env, baseURL: string): string {
   return secret;
 }
 
-/** Auth.js cookie name: `__Secure-` prefixed on https, plain on http. */
-export function sessionCookieName(baseURL: string): string {
-  return new URL(baseURL).protocol === 'https:'
-    ? '__Secure-authjs.session-token'
-    : 'authjs.session-token';
-}
-
 export interface MintedCookie {
   name: string;
   value: string;
@@ -66,14 +60,17 @@ export interface MintedCookie {
   sameSite: 'Lax';
 }
 
-/** Gates, then returns a Playwright cookie holding a signed session for TEST_USER. */
-export async function mintTestSessionCookie(
+/** Gates, then returns the two Playwright cookies of a signed session for TEST_USER. */
+export async function mintTestSessionCookies(
   env: Env,
   baseURL: string,
   now = Date.now()
-): Promise<MintedCookie> {
+): Promise<MintedCookie[]> {
   const secret = assertTestAuthAllowed(env, baseURL);
-  const name = sessionCookieName(baseURL);
+  const url = new URL(baseURL);
+  const headers = new Headers({ 'x-forwarded-proto': url.protocol.replace(':', '') });
+  const [id] = startSignIn({ getAll: () => [] }, headers);
+  const { name } = sessionCookies({ getAll: () => [id] }, headers).cookies.sessionToken;
   const maxAge = 24 * 60 * 60;
   const value = await encode({
     secret,
@@ -87,17 +84,18 @@ export async function mintTestSessionCookie(
       adminCheckedAt: now,
     },
   });
-  const url = new URL(baseURL);
-  return {
-    name,
-    value,
+  return [
+    { name: id.name, value: id.value },
+    { name, value },
+  ].map((cookie) => ({
+    ...cookie,
     domain: url.hostname,
     path: '/',
     expires: Math.floor(now / 1000) + maxAge,
     httpOnly: true,
     secure: url.protocol === 'https:',
     sameSite: 'Lax',
-  };
+  }));
 }
 
 /** Writes and removes the TEST_USER `users` row. A seam so unit tests need no database. */
@@ -153,11 +151,11 @@ export async function prepareTestSession(
   baseURL: string,
   getStore: () => Promise<TestUserStore>,
   now = Date.now()
-): Promise<MintedCookie> {
+): Promise<MintedCookie[]> {
   assertTestAuthAllowed(env, baseURL);
   const store = await getStore();
   await store.upsert(TEST_USER);
-  return mintTestSessionCookie(env, baseURL, now);
+  return mintTestSessionCookies(env, baseURL, now);
 }
 
 /** Gated removal of the TEST_USER row, for the teardown project. */

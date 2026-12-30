@@ -22,6 +22,7 @@ import {
 import { requireScopes, SCOPES } from '@/lib/api-auth';
 import type { RouteContext } from '@/lib/api-auth/types';
 import type { Recipe } from '@/lib/db/schema';
+import { isTextRefusal } from '@/lib/rate-limit/text-limits';
 import { apiRecipeRedirect } from '@/lib/recipe-redirects';
 import { updateRecipeSchema } from '@/lib/validations/recipe-api';
 
@@ -147,6 +148,7 @@ export const PATCH = requireScopes(
         ...(nutrition_info !== undefined && { nutrition_info: JSON.stringify(nutrition_info) }),
       };
       const result = await updateRecipe(ownershipCheck.resource.id, updateInput);
+      if (isTextRefusal(result)) return apiError(result.error, 400); // jk-T0f
       const updateCheck = handleActionResult(result);
       if ('error' in updateCheck) return updateCheck.error;
 

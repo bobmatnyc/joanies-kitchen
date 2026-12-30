@@ -11,6 +11,7 @@ import { recipes } from '@/lib/db/schema';
 import { toPublicRecipe } from '@/lib/recipe-public-shape';
 import { getRecipeViewer, recipeVisibilityCondition } from '@/lib/recipe-visibility';
 import { toErrorMessage } from '@/lib/utils/error-handling';
+import { withVisibleChefCounts } from '@/lib/visible-recipe-counts';
 
 /**
  * Create a new chef profile
@@ -120,6 +121,8 @@ export async function getChefBySlug(slug: string) {
       return { success: false, error: 'Chef not found' };
     }
 
+    const viewer = await getRecipeViewer();
+
     // Get chef's recipes
     const chefRecipesData = await db
       .select({
@@ -132,18 +135,20 @@ export async function getChefBySlug(slug: string) {
         and(
           eq(chefRecipes.chef_id, chef.id),
           // #41: a chef page shows only recipes the viewer may read.
-          recipeVisibilityCondition(await getRecipeViewer())
+          recipeVisibilityCondition(viewer)
         )
       )
       .orderBy(desc(recipes.created_at))
       .limit(24);
 
+    const [{ recipe_count: visibleCount }] = await withVisibleChefCounts([chef], viewer);
     const recipesList = chefRecipesData.map((cr) => toPublicRecipe(cr.recipe));
 
     return {
       success: true,
       chef: {
         ...chef,
+        recipe_count: visibleCount,
         recipes: recipesList,
       },
     };

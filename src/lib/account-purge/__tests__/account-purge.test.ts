@@ -32,6 +32,7 @@ import { recipeDiscoveryRunItems, recipeOfTheDay } from '@/lib/db/autonomous-scr
 import { chefRecipes, chefs } from '@/lib/db/chef-schema';
 import { joanieComments } from '@/lib/db/schema';
 import { applyMigration0008 } from '@/lib/recipes/__tests__/migration-0008';
+import { liftSuspension, suspendUser } from '@/lib/suspension';
 
 const NOW = new Date('2026-10-29T12:00:00.000Z');
 const DAY = 24 * 60 * 60 * 1000;
@@ -182,6 +183,44 @@ describe('purgeDueAccounts', () => {
     expect(await rows('SELECT image_url FROM recipes WHERE id = $1', [recipeB])).toEqual([
       { image_url: SHARED_BLOB },
     ]);
+  });
+
+  it('#22: keeps a suspension in force, drops a lifted one, and publishes no recipe', async () => {
+    const ADMIN = 'user-admin';
+    await addUser(ADMIN, { is_admin: true });
+    await rows(`UPDATE recipes SET is_public = true, is_system_recipe = false`);
+    const suspend = (userId: string) => suspendUser({ actorId: ADMIN, userId, reason: 'Spam' });
+    await suspend(fx.userA);
+    await suspend(fx.userB);
+    const [b] = await rows('SELECT id FROM user_suspensions WHERE suspended_user_id = $1', [
+      fx.userB,
+    ]);
+    await liftSuspension({ actorId: ADMIN, suspensionId: b.id as string, reason: 'Mistake' });
+    // The purged user also acted as an admin once.
+    await rows('UPDATE user_suspensions SET suspended_by = $1', [fx.userB]);
+    await rows('UPDATE user_suspensions SET lifted_by = $1 WHERE id = $2', [fx.userA, b.id]);
+
+    await requestDeletion(fx.userA, true, 31);
+    expect(await purgeDueAccounts(NOW)).toMatchObject({ purged: [fx.userA], failed: [] });
+    expect(await rows('SELECT 1 FROM recipes WHERE id = $1', [recipeA])).toEqual([]);
+    expect(await rows('SELECT lifted_by FROM user_suspensions WHERE id = $1', [b.id])).toEqual([
+      { lifted_by: DELETED_USER_ID },
+    ]);
+
+    await requestDeletion(fx.userB, false, 31);
+    expect(await purgeDueAccounts(NOW)).toMatchObject({ purged: [fx.userB], failed: [] });
+    expect(
+      await rows('SELECT suspended_user_id, suspended_by, lifted_at FROM user_suspensions')
+    ).toEqual([{ suspended_user_id: fx.userA, suspended_by: DELETED_USER_ID, lifted_at: null }]);
+  });
+
+  it('#22: keeps recipes deleted-first, suspended-second out of public view', async () => {
+    const ADMIN = 'user-admin';
+    await addUser(ADMIN, { is_admin: true });
+    await requestDeletion(fx.userA, true, 31);
+    await suspendUser({ actorId: ADMIN, userId: fx.userA, reason: 'Spam' });
+    await purgeDueAccounts(NOW);
+    expect(await rows('SELECT 1 FROM recipes WHERE id = $1', [recipeA])).toEqual([]);
   });
 
   it('keeps public recipes as deleted-user, with others’ comments and their blobs', async () => {

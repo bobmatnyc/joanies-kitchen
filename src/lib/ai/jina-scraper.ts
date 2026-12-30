@@ -66,7 +66,9 @@ export async function scrapeWithJina(url: string): Promise<JinaScrapedContent> {
     console.log('[Jina] Scraping URL:', url);
 
     // #57: daily cost ceiling hard stop before the paid call.
-    await assertWithinDailyCap();
+    const ticket = await assertWithinDailyCap({
+      call: { provider: 'jina', operation: 'reader', units: 100_000 },
+    });
     // Call Jina.ai Reader API
     const response = await fetch(jinaUrl, {
       method: 'GET',
@@ -93,6 +95,7 @@ export async function scrapeWithJina(url: string): Promise<JinaScrapedContent> {
     // #77: empty/short content books a floor and the cost rounds up, so it is never $0.
     const reader = jinaReaderCost(data?.data?.usage?.tokens, data?.data?.content);
     await trackCost({
+      ticket,
       provider: 'jina',
       operation: 'reader',
       units: reader.tokens,

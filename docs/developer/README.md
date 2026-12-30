@@ -34,7 +34,7 @@ Version 0.5.2 (In Development) | Last Updated: October 18, 2025
 **Backend & Database**
 - **PostgreSQL** - Neon serverless database (hosted)
 - **Drizzle ORM 0.44.5** - Type-safe database queries with migrations
-- **Auth.js (NextAuth v5)** - Google sign-in, JWT sessions, closed registration
+- **Auth.js (NextAuth v5)** - Google sign-in, JWT sessions, registration switch
 
 **AI & ML Integration**
 - **OpenRouter API** - Multi-LLM support (200+ models)
@@ -56,7 +56,7 @@ Version 0.5.2 (In Development) | Last Updated: October 18, 2025
 ### Architecture Highlights
 
 1. **Server-First Design**: Extensive use of Server Actions for data mutations, minimizing client-side JavaScript
-2. **Closed-Registration Auth**: Google is the only provider; only seeded emails (or `AUTH_ADMIN_EMAILS`) can sign in
+2. **Google-Only Auth**: Google is the only provider; `AUTH_OPEN_REGISTRATION=1` lets any verified Google account join, otherwise only existing users (or `AUTH_ADMIN_EMAILS`) can sign in
 3. **LLM-Powered Features**: AI recipe generation, semantic search, content extraction
 4. **Vector Search**: Semantic recipe discovery using pgvector embeddings
 5. **Mobile-First Responsive**: Touch-optimized UI with 44x44px minimum targets

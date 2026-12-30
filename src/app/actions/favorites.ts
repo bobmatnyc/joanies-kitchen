@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import * as core from '@/lib/favorites';
 import { toPublicRecipe } from '@/lib/recipe-public-shape';
-import { findViewableRecipe, getRecipeViewer } from '@/lib/recipe-visibility';
+import { findViewableRecipe, getRecipeViewer, isRecipeViewable } from '@/lib/recipe-visibility';
 import { getSessionUser, getSessionUserId } from '@/lib/session-user';
 import { isUniqueViolation, toErrorMessage } from '@/lib/utils/error-handling';
 
@@ -188,6 +188,7 @@ export async function isFavorited(recipeId: string): Promise<boolean> {
  */
 export async function getFavoriteCount(recipeId: string): Promise<number> {
   try {
+    if (!(await isRecipeViewable(recipeId))) return 0;
     // #167 (D26): a real count(*); the old version returned 0 or 1.
     return await core.getFavoriteCount(recipeId);
   } catch (error) {

@@ -58,6 +58,8 @@ scripts/*
 # #96 D57: prebuild fetches the pinned embedding model; the trace check runs after build
 !scripts/fetch-embedding-model.ts
 !scripts/check-embedding-traces.ts
+# prebuild stops a production build when a migration is missing
+!scripts/check-release-schema.ts
 !scripts/lib/
 
 # Data acquisition (large files)

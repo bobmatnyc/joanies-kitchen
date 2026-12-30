@@ -1,19 +1,7 @@
 'use server';
 
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  gte,
-  inArray,
-  isNotNull,
-  isNull,
-  lte,
-  notInArray,
-  or,
-  sql,
-} from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, lte, notInArray, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import {
@@ -38,7 +26,7 @@ import {
   wasteTracking,
 } from '@/lib/db/inventory-schema';
 import { recipeIngredients, recipes } from '@/lib/db/schema';
-import { publicRecipe } from '@/lib/recipe-public';
+import { publicOrOwnRecipe, publicOrOwnRecipeOf } from '@/lib/recipe-public';
 import { findViewableRecipe, getRecipeViewer } from '@/lib/recipe-visibility';
 import { getSessionUserId } from '@/lib/session-user';
 import { toErrorMessage } from '@/lib/utils/error-handling';
@@ -563,8 +551,7 @@ export async function matchRecipesToInventory(options?: {
       LEFT JOIN recipe_ingredients ri ON r.id = ri.recipe_id
       LEFT JOIN ingredients i ON ri.ingredient_id = i.id
       WHERE
-        r.deleted_at IS NULL
-        AND (r.user_id = ${userId} OR (r.is_public = true AND r.moderation_status IS DISTINCT FROM 'rejected' AND r.deleted_at IS NULL))
+        ${publicOrOwnRecipeOf(alias(recipes, 'r'), userId)}
       GROUP BY
         r.id, r.name, r.slug, r.description, r.image_url, r.images,
         r.prep_time, r.cook_time, r.servings, r.difficulty, r.cuisine,
@@ -842,13 +829,7 @@ export async function markRecipeIngredientsAsUsed(recipeId: string) {
     const recipe = await db
       .select()
       .from(recipes)
-      .where(
-        and(
-          eq(recipes.id, recipeId),
-          isNull(recipes.deleted_at),
-          or(eq(recipes.user_id, userId), publicRecipe)
-        )
-      )
+      .where(and(eq(recipes.id, recipeId), publicOrOwnRecipe(userId)))
       .limit(1);
 
     if (recipe.length === 0) {

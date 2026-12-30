@@ -1,6 +1,6 @@
 /** #22: edge middleware route rules and the post-sign-in redirect guard. */
 import { describe, expect, it } from 'vitest';
-import { decideRoute, safeCallbackPath } from '@/lib/auth-routes';
+import { decideRoute, safeCallbackPath, signInPath } from '@/lib/auth-routes';
 
 const ANON = { userId: null, isAdmin: false };
 const USER = { userId: 'u1', isAdmin: false };
@@ -42,9 +42,23 @@ describe('safeCallbackPath', () => {
     ['https://evil.example', '/'],
     ['//evil.example', '/'],
     ['/\\evil.example', '/'],
+    ['/\t/evil.example', '/'],
+    ['//', '/'],
+    ['/sign-in?callbackUrl=/sign-in', '/'],
     [undefined, '/'],
     [['/a', '/b'], '/'],
   ] as const)('%o → %s', (input, expected) => {
     expect(safeCallbackPath(input as string | string[] | undefined)).toBe(expected);
+  });
+});
+
+describe('signInPath', () => {
+  it.each([
+    ['/search?q=a&b=c', '/sign-in?callbackUrl=%2Fsearch%3Fq%3Da%26b%3Dc'],
+    ['https://evil.example/x', '/sign-in'],
+    ['/', '/sign-in'],
+    [null, '/sign-in'],
+  ])('%o → %s', (returnTo, expected) => {
+    expect(signInPath(returnTo)).toBe(expected);
   });
 });

@@ -67,7 +67,7 @@ describe('#57 daily cost ceiling', () => {
 
   it('allows a paid call below the cap', async () => {
     await spend(9.99);
-    await expect(assertWithinDailyCap({ db, now: NOW })).resolves.toBeCloseTo(9.99);
+    expect((await assertWithinDailyCap({ db, now: NOW })).spentUsd).toBeCloseTo(9.99);
   });
 
   it('the guard blocks at $10', async () => {

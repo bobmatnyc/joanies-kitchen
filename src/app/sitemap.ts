@@ -1,8 +1,9 @@
-import { eq, isNotNull, or } from 'drizzle-orm';
+import { isNotNull } from 'drizzle-orm';
 import type { MetadataRoute } from 'next';
 import { db } from '@/lib/db';
 import { ingredients, recipes } from '@/lib/db/schema';
-import { publicRecipe, systemRecipe } from '@/lib/recipe-public';
+import { keepLastGoodPage } from '@/lib/keep-last-good-page';
+import { publicRecipe } from '@/lib/recipe-public';
 import { getBaseUrl } from '@/lib/site-url';
 
 /**
@@ -20,15 +21,17 @@ import { getBaseUrl } from '@/lib/site-url';
  * - Provides lastModified dates for crawl prioritization
  * - Sets priority and changeFrequency hints
  *
- * Sitemap is regenerated on each request.
- * For production, consider using ISR with revalidation.
+ * Rebuilt at most hourly, and at once when a recipe's status changes in the app
+ * (`refreshRecipeSurfaces`).
  */
+export const revalidate = 3600;
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // #163: normalized base URL (env may carry a trailing newline)
   const baseUrl = getBaseUrl();
 
   try {
-    // Fetch all public recipes (include both public and system recipes)
+    // Fetch all public recipes
     // Use slug if available, fallback to ID for recipes without slugs
     const publicRecipes = await db
       .select({
@@ -38,7 +41,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         is_system_recipe: recipes.is_system_recipe,
       })
       .from(recipes)
-      .where(or(publicRecipe, systemRecipe));
+      .where(publicRecipe);
 
     // Map recipes to sitemap entries (prefer slug over ID)
     const recipeEntries: MetadataRoute.Sitemap = publicRecipes.map((recipe) => ({
@@ -199,8 +202,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     return [...staticPages, ...recipeEntries, ...ingredientEntries];
   } catch (error) {
     console.error('Error generating sitemap:', error);
+    keepLastGoodPage(error);
 
-    // Return static pages only if database query fails
+    // During the build, return static pages only when the database query fails
     return [
       {
         url: baseUrl,

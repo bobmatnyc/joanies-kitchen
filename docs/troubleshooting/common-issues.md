@@ -115,7 +115,7 @@ grep -c '^AUTH_' .env.local
 - `http://localhost:3002/api/auth/callback/google` (your dev port) must be listed
 
 4. **Check the email is allowed:**
-- Registration is closed. `/sign-in?error=AccessDenied` means the Google email is neither seeded in `users` nor listed in `AUTH_ADMIN_EMAILS`
+- `/sign-in?error=RegistrationClosed` means `AUTH_OPEN_REGISTRATION` is not `1` and the Google email is neither in `users` nor listed in `AUTH_ADMIN_EMAILS`
 - Seed it with `pnpm auth:seed-user` (see [authentication guide](../guides/authentication.md))
 
 ### Session Issues

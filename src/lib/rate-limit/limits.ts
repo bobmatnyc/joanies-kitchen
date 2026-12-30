@@ -52,3 +52,114 @@ export type RateLimitBucket = keyof typeof RATE_LIMITS;
 
 /** Shared key for callers whose IP cannot be read; they share one budget (fail closed). */
 export const UNKNOWN_IP_KEY = 'ip:unknown';
+
+const HOUR_SEC = 3_600;
+const DAY_SEC = 86_400;
+const MB = 1024 * 1024;
+
+export interface MemberLimitRule {
+  unit: 'count' | 'bytes';
+  limit: number;
+  windowSec: number;
+}
+
+export interface MemberLimit {
+  /** Names the refused thing in the message: "You have reached the limit for <label>." */
+  label: string;
+  /** Longest window first, so a refusal names the latest time that applies. */
+  rules: readonly MemberLimitRule[];
+}
+
+/**
+ * Limits on what one member writes, counted per user id. A session and an API key
+ * of the same user share the count. Admins are exempt. Windows align to UTC.
+ */
+export const MEMBER_LIMITS = {
+  'image-upload': {
+    label: 'image uploads',
+    rules: [
+      // About 40 recipes with five photos each.
+      { unit: 'count', limit: 200, windowSec: DAY_SEC },
+      // 200 photos at a typical 1.5 MB, or 60 at the 5 MB maximum.
+      { unit: 'bytes', limit: 300 * MB, windowSec: DAY_SEC },
+      // One photo a minute for a whole hour.
+      { unit: 'count', limit: 60, windowSec: HOUR_SEC },
+    ],
+  },
+  /** Every way to create a recipe shares this count: form, URL, AI, markdown, fork, copy, API. */
+  'new-recipe': {
+    label: 'new recipes',
+    rules: [
+      // A whole recipe box moves over in a day or two.
+      { unit: 'count', limit: 300, windowSec: DAY_SEC },
+      // A markdown import of a hundred files in one go.
+      { unit: 'count', limit: 100, windowSec: HOUR_SEC },
+    ],
+  },
+  comment: {
+    label: 'comments',
+    rules: [
+      // A comment on a hundred different dishes in a day.
+      { unit: 'count', limit: 100, windowSec: DAY_SEC },
+      // A comment every two minutes for a whole hour.
+      { unit: 'count', limit: 30, windowSec: HOUR_SEC },
+    ],
+  },
+  /** Ratings and reviews are one write (`rateRecipe`), so a changed rating counts too. */
+  review: {
+    label: 'ratings and reviews',
+    rules: [
+      // Rates a large favourites list in a day.
+      { unit: 'count', limit: 200, windowSec: DAY_SEC },
+      // A rating a minute for a whole hour.
+      { unit: 'count', limit: 60, windowSec: HOUR_SEC },
+    ],
+  },
+} as const satisfies Record<string, MemberLimit>;
+
+export type MemberAction = keyof typeof MEMBER_LIMITS;
+
+/**
+ * Longest text a member may save, in characters. Measured on 4,203 stored recipes:
+ * ingredients at most 2,216 (99th percentile 944), instructions 7,735 (2,894), name 95 (73).
+ */
+export const TEXT_LIMITS = {
+  // Several paragraphs; far above a tip or a question.
+  comment: 5_000,
+  // The review form allows 500.
+  review: 2_000,
+  recipe: {
+    // Five times the longest stored name.
+    name: 500,
+    // Nine times the longest stored list.
+    ingredients: 20_000,
+    // Six times the longest stored method.
+    instructions: 50_000,
+  },
+} as const;
+
+/** Every other recipe text; the recipe form allows 1,000 for a description. */
+export const DEFAULT_RECIPE_TEXT_LIMIT = 10_000;
+
+/**
+ * Shares of the daily AI budget (`DAILY_COST_CAP_USD`, 10 dollars) per UTC day.
+ * What members cannot use stays free for the daily crawl and admin work.
+ */
+export const MEMBER_AI_BUDGET = {
+  // About 20 imports of a long recipe page, at 5 to 8 cents each.
+  perUserUsd: 1.5,
+  // Leaves 5 dollars, the budget of one daily crawl run (`DEFAULT_RUN_BUDGET_USD`).
+  allMembersUsd: 5,
+  // Reserved for a call whose site gives no estimate; more than any flat-rate call costs.
+  defaultCallUsd: 0.05,
+} as const;
+
+/** Bounds of one AI request. The cost reserved for a call assumes both in full. */
+export const AI_REQUEST_LIMITS = {
+  // Members only, in UTF-8 bytes: ten times the longest stored recipe, or a long recipe page.
+  maxInputBytes: 100_000,
+  // Sent when the caller sets no maximum; the longest answer of the short tasks.
+  defaultOutputTokens: 4_096,
+  // The longest stored recipe is about 10,000 characters, or 3,000 tokens; twice that and more.
+  recipeOutputTokens: 8_192,
+} as const;

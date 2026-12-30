@@ -171,7 +171,7 @@ export class ChefDiscoveryService {
    */
   private async summariseBio(chefName: string, pageContent: string): Promise<string> {
     // #57: daily cost ceiling hard stop before the paid call.
-    await assertWithinDailyCap();
+    const ticket = await assertWithinDailyCap();
     const message = await this.anthropic.messages.create({
       model: 'claude-haiku-4-5',
       max_tokens: 300,
@@ -185,7 +185,11 @@ ${pageContent.substring(0, 3000)}`,
         },
       ],
     });
-    await trackLlmResponse('anthropic', message, { model: 'claude-haiku-4-5', kind: 'messages' });
+    await trackLlmResponse('anthropic', message, {
+      model: 'claude-haiku-4-5',
+      kind: 'messages',
+      ticket,
+    });
 
     const bio = message.content[0]?.type === 'text' ? message.content[0].text.trim() : '';
 

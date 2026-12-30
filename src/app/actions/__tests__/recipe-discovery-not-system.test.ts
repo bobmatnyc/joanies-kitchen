@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   inserted: [] as Array<Record<string, unknown>>,
 }));
 
+vi.mock('@/lib/rate-limit/member-limits', () => import('@/lib/rate-limit/__tests__/allow-all'));
 vi.mock('@/lib/session-user', () => ({ getSessionUserId: mocks.sessionUserId }));
 vi.mock('@/lib/account-deletion/guarded-insert', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/account-deletion/guarded-insert')>()),

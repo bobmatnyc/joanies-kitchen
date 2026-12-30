@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { signInPath } from '@/lib/auth-routes';
 import { getSessionUserId } from '@/lib/session-user';
 
 interface PageProps {
@@ -21,7 +22,7 @@ export default async function MyMealsPage({ searchParams }: PageProps) {
   const userId = await getSessionUserId();
 
   if (!userId) {
-    redirect('/sign-in?redirect=/my-meals');
+    redirect(signInPath('/my-meals'));
   }
 
   const params = await searchParams;

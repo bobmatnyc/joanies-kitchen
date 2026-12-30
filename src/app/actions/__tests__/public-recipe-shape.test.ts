@@ -4,8 +4,7 @@
  * `recipes` table has, and never more than the stated number of results.
  */
 
-import { getTableColumns, like } from 'drizzle-orm';
-import { pgTable, text } from 'drizzle-orm/pg-core';
+import { like } from 'drizzle-orm';
 import { NextRequest } from 'next/server';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,6 +20,18 @@ const recipeId = (n: number) => `aaaaaaaa-0000-4000-8000-${String(n).padStart(12
 const FIRST = recipeId(0);
 const FORK = recipeId(1);
 const PRIVATE = recipeId(999);
+
+// Stands for a column added to `recipes` after the public list was written. Added
+// before any import, because `recipeWithOwnerState` copies the columns at import.
+await vi.hoisted(async () => {
+  const { getTableColumns } = await import('drizzle-orm');
+  const { pgTable, text } = await import('drizzle-orm/pg-core');
+  const { recipes } = await import('@/lib/db/schema');
+  const { future_column } = getTableColumns(
+    pgTable('recipes', { future_column: text('future_column') })
+  );
+  Object.assign(getTableColumns(recipes), { future_column });
+});
 
 const state = vi.hoisted(() => ({ db: undefined as unknown, userId: null as string | null }));
 
@@ -77,6 +88,7 @@ import { findSimilarRecipes } from '@/lib/db/embeddings';
 import { ingredients, recipeIngredients } from '@/lib/db/ingredients-schema';
 import * as schema from '@/lib/db/schema';
 import { collectionRecipes, favorites, userProfiles } from '@/lib/db/user-discovery-schema';
+import { recipeWithOwnerState } from '@/lib/recipe-public';
 import { buildRecipeJsonLd } from '@/lib/recipes/recipe-json-ld';
 import { chefService } from '@/lib/services/chef-service';
 import { collectionService } from '@/lib/services/collection-service';
@@ -170,11 +182,6 @@ function row(id: string, over: Record<string, unknown> = {}) {
 const ids = Array.from({ length: RECIPE_COUNT }, (_, n) => recipeId(n));
 
 beforeAll(async () => {
-  // Stands for a column added to `recipes` after the public list was written.
-  Object.assign(getTableColumns(schema.recipes), {
-    future_column: getTableColumns(pgTable('recipes', { future_column: text('future_column') }))
-      .future_column,
-  });
   const tables = [
     schema.recipes,
     ingredients,
@@ -304,6 +311,10 @@ function expectPublicShape(recipes: any[] | undefined) {
 }
 
 describe('public recipe shape', () => {
+  it('the rows that single-recipe and paged reads select have the added column', () => {
+    expect(recipeWithOwnerState).toHaveProperty('future_column');
+  });
+
   it.each(Object.keys(PATHS))('%s returns only listed fields when signed out', async (name) => {
     expectPublicShape(await PATHS[name]());
   });
@@ -324,7 +335,11 @@ describe('public recipe shape', () => {
   ])('getRecipe keeps every column for the %s', async (_role, userId) => {
     state.userId = userId;
     const { data } = await recipeActions.getRecipe(FIRST);
-    expect(data).toMatchObject({ user_id: OWNER, moderation_notes: INTERNAL });
+    expect(data).toMatchObject({
+      user_id: OWNER,
+      moderation_notes: INTERNAL,
+      future_column: INTERNAL,
+    });
   });
 
   it('structured data has nutrition and licence when signed out', async () => {

@@ -17,9 +17,13 @@ import { authorNotPendingDeletion } from '@/lib/account-deletion';
 import { db } from '@/lib/db';
 import { recipeRatings, recipes } from '@/lib/db/schema';
 import { userProfiles } from '@/lib/db/user-discovery-schema';
+import { TEXT_LIMITS } from '@/lib/rate-limit/limits';
+import { memberLimitRefusal } from '@/lib/rate-limit/member-limits';
+import { textProblem } from '@/lib/rate-limit/text-limits';
 import { lockRecipeForRating, ratingAggregateColumns } from '@/lib/recipe-rating-aggregates';
 import { findViewableRecipe, getRecipeViewer } from '@/lib/recipe-visibility';
 import { getSessionUserId } from '@/lib/session-user';
+import { userNotSuspended } from '@/lib/suspension/check';
 import { toErrorMessage } from '@/lib/utils/error-handling';
 
 /**
@@ -161,6 +165,14 @@ export async function rateRecipe(
         error: 'Recipe not found',
       };
     }
+
+    if (review && review.length > TEXT_LIMITS.review) {
+      const stored = await getUserRating(recipeId); // jk-T0f: a longer stored review can be kept
+      const tooLong = textProblem('review', review, TEXT_LIMITS.review, stored?.review);
+      if (tooLong) return tooLong;
+    }
+    const limited = await memberLimitRefusal('review', userId); // jk-T0f
+    if (limited) return limited;
 
     // #137: upsert and aggregate recompute in one atomic batch.
     const now = new Date();
@@ -313,7 +325,8 @@ export async function getRecipeRatings(
       })
       .from(recipeRatings)
       .leftJoin(userProfiles, eq(recipeRatings.user_id, userProfiles.user_id))
-      .where(eq(recipeRatings.recipe_id, recipeId))
+      // #22: a suspended user's review is hidden; the recipe's average keeps its stars.
+      .where(and(eq(recipeRatings.recipe_id, recipeId), userNotSuspended(recipeRatings.user_id)))
       .orderBy(desc(recipeRatings.created_at))
       .limit(limit)
       .offset(offset);

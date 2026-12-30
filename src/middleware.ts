@@ -4,10 +4,7 @@ import NextAuth from 'next-auth';
 import { authConfig } from './auth.config';
 import { isAuthConfigured } from './lib/auth-env';
 import { decideRoute } from './lib/auth-routes';
-
-// #22: Auth.js session middleware. Built from the edge-safe config only,
-// so it verifies the session JWT without a database call.
-const { auth } = NextAuth(authConfig);
+import { sessionCookies } from './lib/session-cookies';
 
 function respond(req: NextRequest, user: { id?: string; isAdmin?: boolean } | undefined) {
   const decision = decideRoute(req.nextUrl.pathname, {
@@ -26,12 +23,14 @@ function respond(req: NextRequest, user: { id?: string; isAdmin?: boolean } | un
   return NextResponse.next();
 }
 
-const withSession = auth((req) => respond(req, req.auth?.user));
-
 export default function middleware(req: NextRequest, event: NextFetchEvent) {
   // #22: without Auth.js env vars every request is anonymous (fail closed).
   if (!isAuthConfigured()) return respond(req, undefined);
-  return withSession(req, event as never);
+  // #22: Auth.js session middleware. Built from the edge-safe config only, so it verifies
+  // the session JWT without a database call. The token cookie's name depends on the
+  // request, so the instance does too.
+  const { auth } = NextAuth({ ...authConfig, ...sessionCookies(req.cookies, req.headers) });
+  return auth((r) => respond(r, r.auth?.user))(req, event as never);
 }
 
 export const config = {

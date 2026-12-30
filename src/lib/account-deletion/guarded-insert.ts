@@ -13,6 +13,8 @@
  * `WITH allowed AS (SELECT 1 WHERE NOT EXISTS (pending deletion)), inserted AS
  * (INSERT … SELECT … FROM allowed RETURNING *) SELECT …`. It answers whether
  * the guard allowed the write and the inserted row, typed like `.returning()`.
+ * #22: a suspended user is refused the same way, so a save already running when
+ * the suspension lands cannot publish anything.
  * Ids with no `users` row pass. A refused write inserts nothing and takes no
  * row lock. `guardedInsertResult` reads the same answer from a batched statement.
  * Test: `src/lib/__tests__/user-writes-pending-deletion.test.ts`,
@@ -24,6 +26,7 @@ import { getTableColumns, is, SQL, sql } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { authorNotPendingDeletion } from '@/lib/account-deletion';
 import { db } from '@/lib/db';
+import { userNotSuspended } from '@/lib/suspension/check';
 
 /** #208: the refusal text for `action` (e.g. "comment on recipes"). */
 export function pendingDeletionError(action: string): string {
@@ -66,7 +69,7 @@ export interface GuardedInsertOptions {
 }
 
 export interface GuardedInsertResult<T> {
-  /** False when the account has a pending deletion; nothing was written. */
+  /** False when the account has a pending deletion or is suspended; nothing was written. */
   allowed: boolean;
   /** The inserted row; null when refused or skipped by `onConflict`. */
   row: T | null;
@@ -123,7 +126,7 @@ export function insertUnlessPendingDeletionSql<TTable extends PgTable>(
   // The final LEFT JOIN always returns one row, so a refusal is told from a skipped row.
   return sql`
     WITH allowed AS (
-      SELECT 1 AS ok WHERE ${authorNotPendingDeletion(userId)}
+      SELECT 1 AS ok WHERE ${authorNotPendingDeletion(userId)} AND ${userNotSuspended(userId)}
     ), inserted AS (
       INSERT INTO ${table} (${sql.join(names, sql`, `)})
       SELECT ${sql.join(cells, sql`, `)} FROM allowed
@@ -138,7 +141,7 @@ export function insertUnlessPendingDeletionSql<TTable extends PgTable>(
 
 /**
  * Why: see the file header.
- * What: inserts `values` into `table` unless `userId` has a pending deletion,
+ * What: inserts `values` into `table` unless `userId` has a pending deletion or is suspended,
  * in one statement. Throws on any DB error (a unique violation stays 23505).
  * Test: `src/lib/__tests__/user-writes-pending-deletion.test.ts`,
  * `src/lib/__tests__/recipe-creation-pending-deletion.test.ts`

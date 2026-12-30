@@ -4,7 +4,11 @@ import { and, eq, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { recipeTools, tools } from '@/lib/db/schema';
 import { toPublicRecipe } from '@/lib/recipe-public-shape';
-import { getRecipeViewer, recipeVisibilityCondition } from '@/lib/recipe-visibility';
+import {
+  getRecipeViewer,
+  isRecipeViewable,
+  recipeVisibilityCondition,
+} from '@/lib/recipe-visibility';
 import { toErrorMessage } from '@/lib/utils/error-handling';
 
 export interface Tool {
@@ -482,6 +486,8 @@ export async function getRecipeTools(recipeId: string): Promise<{
   error?: string;
 }> {
   try {
+    if (!(await isRecipeViewable(recipeId))) return { success: true, tools: [] };
+
     const results = await db
       .select({
         id: tools.id,

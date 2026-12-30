@@ -17,6 +17,7 @@ const PUBLIC_ID = 'aaaaaaaa-0000-4000-8000-00000000000a';
 const PRIVATE_ID = 'bbbbbbbb-0000-4000-8000-00000000000b';
 const MISSING_ID = 'cccccccc-0000-4000-8000-00000000000c';
 const SECRET = 'Secret Stew';
+const WAITING_ID = 'dddddddd-0000-4000-8000-00000000000d';
 const NOT_FOUND_DIGEST = 'NEXT_HTTP_ERROR_FALLBACK;404';
 
 const state = vi.hoisted(() => ({
@@ -82,6 +83,7 @@ function row(id: string, slug: string, isPublic: boolean, name: string) {
     ingredients: '[]',
     instructions: '[]',
     is_public: isPublic,
+    moderation_status: 'approved' as const,
     is_system_recipe: false,
     fork_count: 0,
     like_count: 0,
@@ -123,6 +125,7 @@ beforeAll(async () => {
     .values([
       row(PUBLIC_ID, 'open-soup', true, 'Open Soup'),
       row(PRIVATE_ID, 'secret-stew', false, SECRET),
+      { ...row(WAITING_ID, 'waiting-stew', true, SECRET), moderation_status: 'pending' as const },
     ]);
 });
 
@@ -154,6 +157,17 @@ describe('/recipes/[slug] not-found (#134)', () => {
     expect(privateUuid.metadata).toEqual({ kind: 'value', value: notFoundMetadata });
     expect(JSON.stringify(privateUuid)).not.toContain('secret-stew');
     expect(privateUuid).toEqual(missingUuid);
+  });
+
+  it('a recipe that waits for review gives the same 404 by slug and by id, and renders for its owner', async () => {
+    const missing = await visit('no-such-recipe', null);
+    for (const segment of ['waiting-stew', WAITING_ID]) {
+      expect(await visit(segment, null)).toEqual(missing);
+      expect(await visit(segment, OTHER)).toEqual(missing);
+    }
+    expect((await visit('waiting-stew', OWNER)).metadata).toMatchObject({
+      value: { title: SECRET },
+    });
   });
 
   it('the owner gets their private recipe rendered with its title', async () => {

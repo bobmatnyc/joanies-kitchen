@@ -253,9 +253,13 @@ beforeAll(async () => {
   const app = await createVisibilityDb([recipes], { recipes });
   appClient = app.client;
   state.db = app.db;
-  await app.db
-    .insert(recipes)
-    .values({ id: MAIN_RECIPE, user_id: 'user-paid-1', name: 'Stew', is_public: true } as never);
+  await app.db.insert(recipes).values({
+    id: MAIN_RECIPE,
+    user_id: 'user-paid-1',
+    name: 'Stew',
+    is_public: true,
+    moderation_status: 'approved',
+  } as never);
 });
 
 afterAll(async () => {

@@ -31,6 +31,11 @@ interface Recipe {
   moderation_notes?: string | null;
   moderated_by?: string | null;
   moderated_at?: Date | null;
+  image_url?: string | null;
+  video_url?: string | null;
+  source?: string | null;
+  nutrition_info?: string | null;
+  content_version: string;
 }
 
 interface RecipeQueueProps {
@@ -167,6 +172,13 @@ export function RecipeQueue({ recipes: initialRecipes }: RecipeQueueProps) {
                   )}
                 </div>
 
+                {/* A pending recipe with a decision date went back to review after an edit. */}
+                {recipe.moderation_status === 'pending' && recipe.moderated_at && (
+                  <Badge variant="outline" className="text-xs">
+                    Edited since the last decision
+                  </Badge>
+                )}
+
                 {recipe.submission_notes && (
                   <div className="text-xs text-blue-600 bg-blue-50 p-2 rounded">
                     Note: {recipe.submission_notes.substring(0, 100)}
@@ -254,6 +266,7 @@ export function RecipeQueue({ recipes: initialRecipes }: RecipeQueueProps) {
         <ModerationActionDialog
           recipeId={actionRecipe.id}
           recipeName={actionRecipe.name}
+          contentVersion={actionRecipe.content_version}
           action={currentAction}
           open={actionDialogOpen}
           onOpenChange={setActionDialogOpen}

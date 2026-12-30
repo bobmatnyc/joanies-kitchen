@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { assertWithinDailyCap, isPaidCallBlocked, trackCost } from '@/lib/costs';
-import { rateLimitRefusal, refusalResponse } from '@/lib/rate-limit/refusal';
+import { paidCallRefusal, rateLimitRefusal, refusalResponse } from '@/lib/rate-limit/refusal';
 import { getSessionUserId } from '@/lib/session-user';
 
 // Type definitions for request/response
@@ -103,7 +103,9 @@ export async function POST(request: NextRequest) {
     if (refusal) return refusalResponse(refusal);
 
     // #57: daily cost ceiling hard stop before the paid call.
-    await assertWithinDailyCap();
+    const ticket = await assertWithinDailyCap({
+      call: { provider: 'brave', operation: 'web-search' },
+    });
     const response = await fetch(searchUrl.toString(), {
       method: 'GET',
       headers: {
@@ -170,7 +172,7 @@ export async function POST(request: NextRequest) {
 
     // 6. Parse and return results
     const data: BraveSearchResponse = await response.json();
-    await trackCost({ provider: 'brave', operation: 'web-search' });
+    await trackCost({ provider: 'brave', operation: 'web-search', ticket });
 
     // Log successful search
     console.log(
@@ -181,6 +183,8 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     // #57: the daily cost ceiling answers 503, not a generic 500.
     if (isPaidCallBlocked(error)) {
+      const blocked = paidCallRefusal(error);
+      if (blocked?.errorCode === 'AI_BUDGET_REACHED') return refusalResponse(blocked); // jk-T0g
       return NextResponse.json(
         { error: 'Search unavailable', details: error.message, errorCode: error.code },
         { status: 503 }

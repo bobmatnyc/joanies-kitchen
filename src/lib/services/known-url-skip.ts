@@ -15,6 +15,7 @@
 import { and, inArray, isNull } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { recipes } from '@/lib/db/schema';
+import { ownerSuspended } from '@/lib/recipe-public';
 import { canonicalizeSourceUrl } from '@/lib/recipes/dedup';
 import { checkUrlDuplicates } from './autonomous-ingestion-store';
 import type { DiscoveryRunType } from './discovery-run-store';
@@ -63,6 +64,8 @@ export interface KnownRecipe {
   user_id: string;
   is_public: boolean | null;
   moderation_status: string | null;
+  is_system_recipe: boolean | null;
+  owner_suspended: boolean;
 }
 
 /**
@@ -81,6 +84,8 @@ export async function findLiveRecipesByCanonicalUrl(canonicals: string[]): Promi
       user_id: recipes.user_id,
       is_public: recipes.is_public,
       moderation_status: recipes.moderation_status,
+      is_system_recipe: recipes.is_system_recipe,
+      owner_suspended: ownerSuspended,
     })
     .from(recipes)
     .where(and(isNull(recipes.deleted_at), inArray(recipes.canonical_source_url, canonicals)));

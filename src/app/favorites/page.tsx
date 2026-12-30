@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { getUserFavorites } from '@/app/actions/favorites';
 import { RecipeCard } from '@/components/recipe/RecipeCard';
 import { Button } from '@/components/ui/button';
+import { signInPath } from '@/lib/auth-routes';
 import { getSessionUserId } from '@/lib/session-user';
 
 export const metadata = {
@@ -15,7 +16,7 @@ export default async function FavoritesPage() {
   const userId = await getSessionUserId();
 
   if (!userId) {
-    redirect('/sign-in?redirect=/favorites');
+    redirect(signInPath('/favorites'));
   }
 
   // Fetch user's favorite recipes

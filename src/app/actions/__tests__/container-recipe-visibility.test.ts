@@ -150,6 +150,7 @@ function recipeRow(id: string, userId: string, isPublic: boolean, name: string) 
     ingredients: '["1 cup water"]',
     instructions: '[]',
     is_public: isPublic,
+    moderation_status: 'approved' as const,
     is_system_recipe: false,
     created_at: T0,
     updated_at: T0,

@@ -87,7 +87,7 @@ export const GET = requireScopes(
         { userId: auth.userId, isAdmin: false }
       );
 
-      // For pagination, we use the chef's recipe_count as total
+      // For pagination, `recipe_count` is the number of public recipes
       const total = chef.recipe_count || 0;
 
       return apiSuccessPaginated(recipes, validatedQuery.page!, validatedQuery.limit!, total);

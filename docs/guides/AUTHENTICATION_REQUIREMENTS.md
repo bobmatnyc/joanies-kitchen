@@ -412,7 +412,7 @@ Prompt user to sign in again
 1. Sign in
 2. Start a long-running action (e.g., recipe discovery)
 3. Open browser DevTools → Application → Cookies
-4. Delete the Auth.js session cookie (`authjs.session-token`, or `__Secure-authjs.session-token` over HTTPS)
+4. Delete the session id cookie (`authjs.session-id.<id>`, or `__Host-authjs.session-id.<id>` over HTTPS)
 5. Wait for action to complete
 6. Verify error message shows correctly
 

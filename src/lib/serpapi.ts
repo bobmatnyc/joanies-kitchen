@@ -100,7 +100,9 @@ export async function searchRecipesWithSerpAPI(
     console.log(`[SerpAPI] Searching for: "${searchQuery}"`);
 
     // #57: daily cost ceiling hard stop before the paid call.
-    await assertWithinDailyCap();
+    const ticket = await assertWithinDailyCap({
+      call: { provider: 'serpapi', operation: 'search' },
+    });
     const response = await fetch(url.toString(), {
       method: 'GET',
       headers: {
@@ -114,7 +116,7 @@ export async function searchRecipesWithSerpAPI(
     }
 
     const data = await response.json();
-    await trackCost({ provider: 'serpapi', operation: 'search' });
+    await trackCost({ provider: 'serpapi', operation: 'search', ticket });
 
     // Check for API errors
     if (data.error) {

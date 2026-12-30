@@ -16,11 +16,12 @@ import {
   insertProfileUnlessPendingDeletion,
   PENDING_DELETION_PROFILE_ERROR,
 } from '@/lib/ensure-user-profile';
-import { publicRecipe } from '@/lib/recipe-public';
+import { ownRecipe, publicRecipe } from '@/lib/recipe-public';
 import { toPublicRecipe } from '@/lib/recipe-public-shape';
 import { getRecipeViewer, recipeVisibilityCondition } from '@/lib/recipe-visibility';
 import { boundedListLimit, boundedOffset } from '@/lib/search/result-limits';
 import { getSessionUser, getSessionUserId } from '@/lib/session-user';
+import { userNotSuspended } from '@/lib/suspension/check';
 import { isUniqueViolation, toErrorMessage } from '@/lib/utils/error-handling';
 
 /**
@@ -69,7 +70,13 @@ export async function createOrUpdateProfile(data: Partial<NewUserProfile>) {
           ...validatedData,
           updated_at: new Date(),
         })
-        .where(and(eq(userProfiles.user_id, userId), authorNotPendingDeletion(userId)))
+        .where(
+          and(
+            eq(userProfiles.user_id, userId),
+            authorNotPendingDeletion(userId),
+            userNotSuspended(userId) // #22
+          )
+        )
         .returning();
 
       if (!updatedProfile) {
@@ -257,7 +264,13 @@ export async function updateProfileSettings(settings: { isPublic?: boolean }) {
         ...settings,
         updated_at: new Date(),
       })
-      .where(and(eq(userProfiles.user_id, userId), authorNotPendingDeletion(userId)))
+      .where(
+        and(
+          eq(userProfiles.user_id, userId),
+          authorNotPendingDeletion(userId),
+          userNotSuspended(userId) // #22
+        )
+      )
       .returning();
 
     if (!updatedProfile) {
@@ -308,10 +321,10 @@ export async function getProfileStats(username: string) {
     const [recipeCounts] = await db
       .select({
         total: sql<number>`count(*)::int`,
-        public: sql<number>`count(*) FILTER (WHERE ${recipes.is_public} = true AND ${recipes.deleted_at} IS NULL)::int`,
+        public: sql<number>`count(*) FILTER (WHERE ${publicRecipe})::int`,
       })
       .from(recipes)
-      .where(eq(recipes.user_id, profile.user_id));
+      .where(ownRecipe(profile.user_id));
 
     // Get collection counts (total and public)
     const [collectionCounts] = await db
@@ -322,15 +335,18 @@ export async function getProfileStats(username: string) {
       .from(collections)
       .where(eq(collections.user_id, profile.user_id));
 
+    // The totals count what the owner alone can see, so only the owner gets them.
+    const isOwner = (await getSessionUserId()) === profile.user_id;
+
     const stats = {
       username: profile.username,
       displayName: profile.display_name,
       joinedDate: profile.created_at,
       isPublic: profile.is_public,
       specialties: profile.specialties || [],
-      recipesCreated: recipeCounts?.total || 0,
+      recipesCreated: (isOwner ? recipeCounts?.total : recipeCounts?.public) || 0,
       publicRecipes: recipeCounts?.public || 0,
-      collectionsCreated: collectionCounts?.total || 0,
+      collectionsCreated: (isOwner ? collectionCounts?.total : collectionCounts?.public) || 0,
       publicCollections: collectionCounts?.public || 0,
     };
 
@@ -379,10 +395,10 @@ export async function getUserRecipes(
 
     if (requestedVisibility === 'all' && isOwner) {
       // Owner can see all their recipes
-      visibilityCondition = eq(recipes.user_id, profile.user_id);
+      visibilityCondition = ownRecipe(profile.user_id);
     } else if (requestedVisibility === 'private' && isOwner) {
       // Owner can see their private recipes
-      visibilityCondition = and(eq(recipes.user_id, profile.user_id), eq(recipes.is_public, false));
+      visibilityCondition = and(ownRecipe(profile.user_id), eq(recipes.is_public, false));
     } else {
       // Default: only public recipes (for non-owners or when not specified)
       visibilityCondition = and(eq(recipes.user_id, profile.user_id), publicRecipe);

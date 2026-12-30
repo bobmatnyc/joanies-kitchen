@@ -1,5 +1,7 @@
 import 'server-only';
 import { isPaidCallBlocked } from '@/lib/costs';
+import { AI_REQUEST_LIMITS } from '@/lib/rate-limit/limits';
+import { AnswerCutOffError, assertComplete } from './cut-off';
 import { MODELS } from './openrouter';
 import { getOpenRouterClient } from './openrouter-server';
 
@@ -87,8 +89,10 @@ IMPORTANT:
       messages: [{ role: 'user', content: prompt }],
       response_format: { type: 'json_object' },
       temperature: 0.3, // Lower temperature for more consistent parsing
+      max_tokens: AI_REQUEST_LIMITS.recipeOutputTokens,
     });
 
+    assertComplete(response); // jk-T0g: part of a recipe is never returned
     const content_text = response.choices[0].message.content;
     if (!content_text) {
       throw new Error('No response from AI model');
@@ -112,6 +116,7 @@ IMPORTANT:
     return parsed;
   } catch (error) {
     if (isPaidCallBlocked(error)) throw error; // #57: keep the cost-ceiling code typed
+    if (error instanceof AnswerCutOffError) throw error;
     console.error('Error parsing recipe with AI:', error);
     throw new Error(
       `Failed to parse recipe: ${error instanceof Error ? error.message : 'Unknown error'}`
@@ -158,8 +163,10 @@ Be thorough and extract all visible information.`;
       ],
       response_format: { type: 'json_object' },
       temperature: 0.3,
+      max_tokens: AI_REQUEST_LIMITS.recipeOutputTokens,
     });
 
+    assertComplete(response); // jk-T0g: part of a recipe is never returned
     const content_text = response.choices[0].message.content;
     if (!content_text) {
       throw new Error('No response from AI model');
@@ -175,6 +182,7 @@ Be thorough and extract all visible information.`;
     return parsed;
   } catch (error) {
     if (isPaidCallBlocked(error)) throw error; // #57: keep the cost-ceiling code typed
+    if (error instanceof AnswerCutOffError) throw error;
     console.error('Error parsing recipe from image:', error);
     throw new Error(
       `Failed to parse recipe from image: ${error instanceof Error ? error.message : 'Unknown error'}`

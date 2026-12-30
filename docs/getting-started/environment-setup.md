@@ -76,7 +76,7 @@ Sign-in uses Auth.js with Google only. See the [authentication guide](../guides/
 4. Register the redirect URIs on the OAuth client:
    - `http://localhost:3002/api/auth/callback/google` for development (use your dev port)
    - `https://joanies.kitchen/api/auth/callback/google` for production
-5. Seed your user with `pnpm auth:seed-user` (registration is closed)
+5. Seed your user with `pnpm auth:seed-user` (or set `AUTH_OPEN_REGISTRATION=1`)
 
 ### 4. Database Migration
 

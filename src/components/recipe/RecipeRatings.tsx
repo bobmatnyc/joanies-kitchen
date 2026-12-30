@@ -1,9 +1,9 @@
 'use client';
 
 import { MessageSquare } from 'lucide-react';
-import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { getRecipeRatings, getUserRating } from '@/app/actions/rate-recipe';
+import { SignInLink } from '@/components/auth/SignInLink';
 import { RatingDisplay } from '@/components/recipe/RatingDisplay';
 import { RatingInput } from '@/components/recipe/RatingInput';
 import { ReviewsList } from '@/components/recipe/ReviewsList';
@@ -135,12 +135,12 @@ export function RecipeRatings({
               {/* CTA for non-authenticated users */}
               {!isAuthenticated && (
                 <div className="w-full sm:w-auto">
-                  <Link href="/sign-in">
+                  <SignInLink>
                     <Button className="w-full sm:w-auto">
                       <MessageSquare className="w-4 h-4 mr-2" />
                       Sign in to Rate
                     </Button>
-                  </Link>
+                  </SignInLink>
                 </div>
               )}
             </div>
@@ -199,9 +199,9 @@ export function RecipeRatings({
             <CardDescription>
               Be the first to rate and review this recipe!
               <br />
-              <Link href="/sign-in" className="text-primary hover:underline font-medium">
+              <SignInLink className="text-primary hover:underline font-medium">
                 Sign in to leave a review
-              </Link>
+              </SignInLink>
             </CardDescription>
           </CardHeader>
         </Card>

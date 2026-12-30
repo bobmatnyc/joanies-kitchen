@@ -27,6 +27,7 @@ import {
   type NewApiKeyUsage,
 } from '../db/api-keys-schema';
 import { users } from '../db/auth-schema';
+import { userNotSuspended } from '../suspension/check';
 import {
   constantTimeCompare,
   generateApiKey,
@@ -268,6 +269,7 @@ export async function validateApiKey(providedKey: string): Promise<ValidateApiKe
         ownerId: users.id,
         ownerIsAdmin: users.is_admin,
         ownerDeletionRequestedAt: users.deletion_requested_at,
+        ownerActive: userNotSuspended(apiKeys.user_id).mapWith(Boolean),
       })
       .from(apiKeys)
       .leftJoin(users, eq(users.id, apiKeys.user_id))
@@ -320,8 +322,9 @@ export async function validateApiKey(providedKey: string): Promise<ValidateApiKe
     }
 
     // The key is only as good as its owner's account: no `users` row, or a
-    // pending account deletion, refuses the key before any use is recorded.
-    if (!row.ownerId || row.ownerDeletionRequestedAt !== null) {
+    // pending account deletion or a suspension (#22), refuses the key before any
+    // use is recorded.
+    if (!row.ownerId || row.ownerDeletionRequestedAt !== null || !row.ownerActive) {
       return {
         valid: false,
         reason: 'inactive',

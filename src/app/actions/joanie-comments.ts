@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { checkAdminAccess } from '@/lib/admin';
 import { db } from '@/lib/db';
 import { joanieComments, type NewJoanieComment } from '@/lib/db/schema';
+import { isRecipeViewable } from '@/lib/recipe-visibility';
 
 /**
  * Joanie Comments Server Actions
@@ -20,6 +21,8 @@ import { joanieComments, type NewJoanieComment } from '@/lib/db/schema';
  */
 export async function getCommentForRecipe(recipeId: string) {
   try {
+    if (!(await isRecipeViewable(recipeId))) return { success: true, data: null };
+
     const comment = await db
       .select()
       .from(joanieComments)

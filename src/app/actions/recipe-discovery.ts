@@ -25,6 +25,7 @@ import { isPaidCallBlocked } from '@/lib/costs';
 import { db } from '@/lib/db';
 import { saveRecipeEmbedding } from '@/lib/db/embeddings';
 import { type Recipe, recipes } from '@/lib/db/schema';
+import { assertMemberLimit, MemberLimitError } from '@/lib/rate-limit/member-limits';
 import { paidCallRefusal, rateLimitRefusal } from '@/lib/rate-limit/refusal';
 import {
   discoverRecipeUrls,
@@ -260,6 +261,10 @@ export async function discoverRecipes(
   const discoveredRecipes: ViewerRecipe[] = [];
 
   try {
+    // jk-T0f: a recipe is counted before the paid steps that lead to it; this one is the first.
+    await assertMemberLimit('new-recipe', userId);
+    let counted = true;
+
     // Step 1: Search for recipe URLs
     console.log('Step 1: Searching for recipes...');
     const searchResults = await discoverRecipeUrls(query, { ...options, maxResults });
@@ -292,6 +297,9 @@ export async function discoverRecipes(
           skipAsDuplicate(result.url, urlDup);
           continue;
         }
+
+        if (!counted) await assertMemberLimit('new-recipe', userId); // jk-T0f
+        counted = false;
 
         // Step 2: Extract & validate recipe
         const extraction = await extractAndValidateRecipe(result.url, result.title);
@@ -363,6 +371,7 @@ export async function discoverRecipes(
         }
         if (isPaidCallBlocked(error)) throw error; // #57: stop the loop; the outer catch maps it
         if (error instanceof AccountPendingDeletionError) throw error; // #220: as above
+        if (error instanceof MemberLimitError) throw error; // jk-T0f: as above
         failed++;
         errors.push({
           url: result.url,
@@ -385,6 +394,14 @@ export async function discoverRecipes(
       // #220: the loop stops at the first refused save; earlier saves are returned.
       return {
         ...pendingDeletionRefusal(SAVE_ACTION),
+        recipes: discoveredRecipes,
+        stats: { searched, validated, saved, failed, skipped },
+      };
+    }
+    if (error instanceof MemberLimitError) {
+      // jk-T0f: as for #220, earlier saves are returned.
+      return {
+        ...error.refusal,
         recipes: discoveredRecipes,
         stats: { searched, validated, saved, failed, skipped },
       };
@@ -435,6 +452,8 @@ export async function discoverRecipeFromUrl(url: string): Promise<{
         : { success: false, ...dup.refusal };
     }
 
+    await assertMemberLimit('new-recipe', userId); // jk-T0f: before the paid steps
+
     // Extract and validate
     const extraction = await extractAndValidateRecipe(url, 'Manual URL');
 
@@ -475,6 +494,7 @@ export async function discoverRecipeFromUrl(url: string): Promise<{
     }
     console.error('Single URL discovery error:', error);
     if (error instanceof AccountPendingDeletionError) return pendingDeletionRefusal(SAVE_ACTION); // #220
+    if (error instanceof MemberLimitError) return error.refusal; // jk-T0f
     const blocked = paidCallRefusal(error); // #57: typed cost-ceiling code
     if (blocked) return blocked;
     return {

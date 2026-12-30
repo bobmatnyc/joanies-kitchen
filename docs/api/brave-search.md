@@ -37,7 +37,7 @@ To get an API key:
 ```bash
 curl -X POST http://localhost:3004/api/brave-search \
   -H "Content-Type: application/json" \
-  -H "Cookie: authjs.session-token=your_session_token" \
+  -H "Cookie: __Host-authjs.session-id.<id>=1; __Secure-authjs.session-token.<id>=your_session_token" \
   -d '{
     "query": "chocolate chip cookie recipe",
     "count": 10

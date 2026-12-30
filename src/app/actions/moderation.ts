@@ -5,6 +5,9 @@ import { revalidatePath } from 'next/cache';
 import { requireAdmin } from '@/lib/admin';
 import { db } from '@/lib/db';
 import { recipes } from '@/lib/db/schema';
+import { contentVersion } from '@/lib/recipe-content-review';
+import { waitingForReview } from '@/lib/recipe-public';
+import { refreshRecipeSurfaces } from '@/lib/recipe-surfaces';
 import { toErrorMessage } from '@/lib/utils/error-handling';
 
 /**
@@ -85,7 +88,7 @@ export async function getPendingRecipes(limit = 20, offset = 0) {
         is_public: recipes.is_public,
       })
       .from(recipes)
-      .where(eq(recipes.moderation_status, 'pending'))
+      .where(waitingForReview)
       .orderBy(desc(recipes.created_at))
       .limit(limit)
       .offset(offset);
@@ -132,9 +135,18 @@ export async function getRecipesByStatus(
         moderated_by: recipes.moderated_by,
         moderated_at: recipes.moderated_at,
         is_public: recipes.is_public,
+        video_url: recipes.video_url,
+        source: recipes.source,
+        nutrition_info: recipes.nutrition_info,
+        image_url: recipes.image_url,
+        content_version: contentVersion,
       })
       .from(recipes)
-      .where(eq(recipes.moderation_status, status))
+      .where(
+        status === 'pending'
+          ? waitingForReview
+          : and(eq(recipes.moderation_status, status), isNull(recipes.deleted_at))
+      )
       .orderBy(desc(recipes.created_at))
       .limit(limit)
       .offset(offset);
@@ -150,21 +162,32 @@ export async function getRecipesByStatus(
 
 /**
  * Approve a recipe and make it visible if it was submitted as public
+ *
+ * The approval covers the content the moderator read: when the recipe has another
+ * version now, nothing is written and the moderator reads it again.
  * @param recipeId Recipe ID to approve
+ * @param seenVersion `content_version` from the review queue
  * @param moderatorNotes Optional notes from moderator
  */
-export async function approveRecipe(recipeId: string, moderatorNotes?: string) {
+export async function approveRecipe(
+  recipeId: string,
+  seenVersion: string,
+  moderatorNotes?: string
+) {
   try {
     const { userId } = await requireAdmin();
 
-    // Get the current recipe to check if it should be public
-    const [recipe] = await db.select().from(recipes).where(eq(recipes.id, recipeId)).limit(1);
+    const [recipe] = await db
+      .select({ id: recipes.id })
+      .from(recipes)
+      .where(eq(recipes.id, recipeId))
+      .limit(1);
 
     if (!recipe) {
       return { success: false, error: 'Recipe not found' };
     }
 
-    // Update the recipe with approval
+    // Update the recipe with approval; `is_public` stays as the owner set it
     const result = await db
       .update(recipes)
       .set({
@@ -172,22 +195,21 @@ export async function approveRecipe(recipeId: string, moderatorNotes?: string) {
         moderation_notes: moderatorNotes || null,
         moderated_by: userId,
         moderated_at: new Date(),
-        // If recipe was intended to be public, make it public on approval
-        is_public: recipe.is_public ? true : recipe.is_public,
         updated_at: new Date(),
       })
-      .where(eq(recipes.id, recipeId))
+      .where(and(eq(recipes.id, recipeId), eq(contentVersion, seenVersion)))
       .returning();
 
     if (result.length === 0) {
-      return { success: false, error: 'Failed to approve recipe' };
+      return {
+        success: false,
+        error: 'This recipe changed after you opened it. Reload the page and review it again.',
+      };
     }
 
     // Revalidate relevant paths
     revalidatePath('/admin/recipe-moderation');
-    revalidatePath('/recipes');
-    revalidatePath('/shared');
-    revalidatePath(`/recipes/${recipeId}`);
+    refreshRecipeSurfaces(result);
 
     return { success: true, data: result[0] };
   } catch (error) {
@@ -230,7 +252,7 @@ export async function rejectRecipe(recipeId: string, reason: string) {
 
     // Revalidate relevant paths
     revalidatePath('/admin/recipe-moderation');
-    revalidatePath('/recipes');
+    refreshRecipeSurfaces(result);
 
     return { success: true, data: result[0] };
   } catch (error) {
@@ -273,7 +295,7 @@ export async function flagRecipe(recipeId: string, reason: string) {
     // Revalidate relevant paths
     revalidatePath('/admin/recipe-moderation');
     revalidatePath('/admin/flags');
-    revalidatePath(`/recipes/${recipeId}`);
+    refreshRecipeSurfaces(result);
 
     return { success: true, data: result[0] };
   } catch (error) {
@@ -337,12 +359,13 @@ export async function getModerationStats() {
     // Get counts
     const [stats] = await db
       .select({
-        totalPending: sql<number>`count(*) filter (where ${recipes.moderation_status} = 'pending')`,
+        totalPending: sql<number>`count(*) filter (where ${waitingForReview})`,
         approvedToday: sql<number>`count(*) filter (where ${recipes.moderation_status} = 'approved' and ${recipes.moderated_at} >= ${startOfToday})`,
         rejectedToday: sql<number>`count(*) filter (where ${recipes.moderation_status} = 'rejected' and ${recipes.moderated_at} >= ${startOfToday})`,
         flaggedCount: sql<number>`count(*) filter (where ${recipes.moderation_status} = 'flagged')`,
       })
-      .from(recipes);
+      .from(recipes)
+      .where(isNull(recipes.deleted_at));
 
     // Calculate average moderation time for recipes moderated in last 30 days
     const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);

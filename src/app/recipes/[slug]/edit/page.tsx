@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { getRecipe } from '@/app/actions/recipes';
 import { RecipeForm } from '@/components/recipe/RecipeForm';
+import { signInPath } from '@/lib/auth-routes';
+import { getRecipeViewer } from '@/lib/recipe-visibility';
 import { getSessionUserId } from '@/lib/session-user';
 
 // Force dynamic rendering since we use authentication
@@ -24,7 +26,7 @@ export default async function EditRecipePage({ params }: EditRecipePageProps) {
 
   if (!userId && !isLocalhost) {
     // Redirect to sign-in with return URL
-    redirect(`/sign-in?returnUrl=/recipes/${slug}/edit`);
+    redirect(signInPath(`/recipes/${slug}/edit`));
   }
 
   const result = await getRecipe(slug);
@@ -37,6 +39,10 @@ export default async function EditRecipePage({ params }: EditRecipePageProps) {
   if (!isLocalhost && result.data.user_id !== userId) {
     notFound();
   }
+
+  // An admin's edit keeps the approval; the server decides again when it saves.
+  const editNeedsReview =
+    result.data.moderation_status === 'approved' && !(await getRecipeViewer()).isAdmin;
 
   // Build back URL using slug if available, otherwise ID
   const backUrl = result.data.slug ? `/recipes/${result.data.slug}` : `/recipes/${result.data.id}`;
@@ -53,7 +59,7 @@ export default async function EditRecipePage({ params }: EditRecipePageProps) {
 
       <h1 className="text-4xl font-bold mb-8">Edit Recipe</h1>
 
-      <RecipeForm recipe={result.data} />
+      <RecipeForm recipe={result.data} editNeedsReview={editNeedsReview} />
     </div>
   );
 }

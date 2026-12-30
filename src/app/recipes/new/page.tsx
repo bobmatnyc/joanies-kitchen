@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { AIRecipeUploader } from '@/components/recipe/AIRecipeUploader';
 import { RecipeForm } from '@/components/recipe/RecipeForm';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { signInPath } from '@/lib/auth-routes';
 import { getSessionUserId } from '@/lib/session-user';
 
 // Force dynamic rendering since we use authentication
@@ -23,7 +24,7 @@ export default async function NewRecipePage() {
 
   if (!userId && !isLocalhost) {
     // Redirect to sign-in with return URL
-    redirect('/sign-in?returnUrl=/recipes/new');
+    redirect(signInPath('/recipes/new'));
   }
 
   return (

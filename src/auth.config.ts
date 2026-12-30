@@ -15,8 +15,9 @@ import Google from 'next-auth/providers/google';
 export const authConfig = {
   providers: [
     Google({
-      // #22: link a Google login to its pre-seeded `users` row by email. The
-      // signIn callback in src/auth.ts admits only pre-seeded, verified emails.
+      // #22: link a Google login to its pre-seeded `users` row by email.
+      // Safe because `authorizeSignIn` and the adapter's `linkAccount` refuse an
+      // unverified email and a user who already has another Google account.
       allowDangerousEmailAccountLinking: true,
       profile(profile) {
         return {
@@ -35,6 +36,7 @@ export const authConfig = {
   },
   session: {
     strategy: 'jwt',
+    // Counted from the last visit; `@/lib/session-cookies` ends it 400 days after sign-in.
     maxAge: 7 * 24 * 60 * 60,
   },
   callbacks: {

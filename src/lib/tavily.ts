@@ -155,7 +155,9 @@ export async function searchRecipesWithTavily(
     });
 
     // #57: daily cost ceiling hard stop before the paid call.
-    await assertWithinDailyCap();
+    const ticket = await assertWithinDailyCap({
+      call: { provider: 'tavily', operation: `search.${requestBody.search_depth}` },
+    });
     // Make API request
     const response = await fetch('https://api.tavily.com/search', {
       method: 'POST',
@@ -173,7 +175,11 @@ export async function searchRecipesWithTavily(
     }
 
     const data = await response.json();
-    await trackCost({ provider: 'tavily', operation: `search.${requestBody.search_depth}` });
+    await trackCost({
+      provider: 'tavily',
+      operation: `search.${requestBody.search_depth}`,
+      ticket,
+    });
 
     // Check for API-level errors
     if (data.error) {

@@ -2,6 +2,7 @@
 import type { NextRequest } from 'next/server';
 import { handlers } from '@/auth';
 import { isAuthConfigured } from '@/lib/auth-env';
+import { withSessionId } from '@/lib/session-cookies';
 
 /**
  * Why: with the Auth.js env vars missing (a Vercel preview, #154), Auth.js
@@ -23,11 +24,11 @@ function authNotConfigured(req: NextRequest): Response {
 export async function GET(req: NextRequest): Promise<Response> {
   // #154: no Auth.js config → no session read; report signed-out.
   if (!isAuthConfigured()) return authNotConfigured(req);
-  return handlers.GET(req);
+  return withSessionId(req, handlers.GET);
 }
 
 export async function POST(req: NextRequest): Promise<Response> {
   // #154: no Auth.js config → refuse sign-in and session updates.
   if (!isAuthConfigured()) return authNotConfigured(req);
-  return handlers.POST(req);
+  return withSessionId(req, handlers.POST);
 }

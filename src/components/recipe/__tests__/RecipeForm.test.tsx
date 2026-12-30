@@ -145,3 +145,12 @@ describe('RecipeForm submit keeps stored images (#179)', () => {
     ]);
   });
 });
+
+describe('RecipeForm private setting (#354)', () => {
+  it('says that administrators can also see a private recipe', () => {
+    render(<RecipeForm recipe={{ ...recipe('[]'), is_public: false }} />);
+    expect(
+      screen.getByText('Private Recipe').closest('div')?.parentElement?.nextSibling
+    ).toHaveTextContent(/^Only you and Joanie's Kitchen administrators can see this recipe\.$/);
+  });
+});

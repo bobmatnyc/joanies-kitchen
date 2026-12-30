@@ -18,6 +18,7 @@ import { db } from '@/lib/db';
 import { type NewScrapingJob, scrapingJobs } from '@/lib/db/chef-schema';
 import { recipes } from '@/lib/db/schema';
 import { crawlChefRecipes, scrapeRecipePage } from '@/lib/firecrawl';
+import { newRecipeStatus } from '@/lib/recipe-public';
 import { withCanonicalConflict } from '@/lib/recipes/canonical-url-conflict';
 import { canonicalizeSourceUrl, type DuplicateMatch } from '@/lib/recipes/dedup';
 import { toErrorMessage } from '@/lib/utils/error-handling';
@@ -203,6 +204,7 @@ async function scrapeAndParseRecipes(
               image_url: imageUrl,
               nutrition_info: parsed.nutritionInfo ? JSON.stringify(parsed.nutritionInfo) : null,
               is_system_recipe: true,
+              moderation_status: newRecipeStatus(true), // admin or system import
               is_public: true,
               is_ai_generated: true,
               model_used: 'anthropic/claude-sonnet-4.5',
@@ -327,6 +329,7 @@ export async function scrapeSingleRecipe(params: { chefId: string; url: string }
           image_url: imageUrl,
           nutrition_info: parsed.nutritionInfo ? JSON.stringify(parsed.nutritionInfo) : null,
           is_system_recipe: true,
+          moderation_status: newRecipeStatus(true), // admin or system import
           is_public: true,
           is_ai_generated: true,
           model_used: 'anthropic/claude-sonnet-4.5',

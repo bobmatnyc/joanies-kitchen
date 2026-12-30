@@ -292,7 +292,7 @@ pnpm dev
 **Solutions:**
 1. Verify `AUTH_SECRET`, `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` are all set; when any is missing the app runs signed-out
 2. Check the redirect URI `<site>/api/auth/callback/google` is registered on the Google OAuth client
-3. Check the email is seeded in `users` or listed in `AUTH_ADMIN_EMAILS` (registration is closed; a denied login lands on `/sign-in?error=AccessDenied`)
+3. Check the `error` value on `/sign-in`. `RegistrationClosed` means `AUTH_OPEN_REGISTRATION` is not `1` and the email is neither in `users` nor in `AUTH_ADMIN_EMAILS`
 4. In production, verify `AUTH_URL` is `https://joanies.kitchen`
 
 ### Database Connection Timeout

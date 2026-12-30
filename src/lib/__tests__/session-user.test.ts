@@ -4,10 +4,11 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ authJs: vi.fn() }));
+const mocks = vi.hoisted(() => ({ authJs: vi.fn(), isUserSuspended: vi.fn() }));
 vi.mock('@/auth', () => ({ auth: mocks.authJs }));
+vi.mock('@/lib/suspension/check', () => ({ isUserSuspended: mocks.isUserSuspended }));
 
-import { getSessionUser, getSessionUserId } from '@/lib/session-user';
+import { getSessionUser, getSessionUserId, signedOutError } from '@/lib/session-user';
 
 // See #22: a legacy user keeps the Clerk-era id string in `users.id`.
 const LEGACY_ID = 'user_2abcDEF123ghiJKL456mnoPQR789';
@@ -21,6 +22,7 @@ function configure() {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.unstubAllEnvs();
+  mocks.isUserSuspended.mockResolvedValue(false);
 });
 
 describe('session-user helpers', () => {
@@ -34,6 +36,37 @@ describe('session-user helpers', () => {
       await expect(getSessionUser()).resolves.toBe(user);
     }
   );
+
+  it('a suspended user reads as signed out, on the next call (#22)', async () => {
+    configure();
+    mocks.authJs.mockResolvedValue({ user: { id: 'user_1', isAdmin: true } });
+    await expect(getSessionUserId()).resolves.toBe('user_1');
+    mocks.isUserSuspended.mockResolvedValue(true);
+    await expect(getSessionUserId()).resolves.toBeNull();
+    expect(mocks.isUserSuspended).toHaveBeenCalledWith('user_1');
+  });
+
+  it('a failed suspension lookup refuses that request only (#22)', async () => {
+    configure();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    mocks.authJs.mockResolvedValue({ user: { id: 'user_1' } });
+    mocks.isUserSuspended.mockRejectedValueOnce(new Error('db down'));
+    await expect(getSessionUser()).resolves.toBeNull();
+    await expect(getSessionUserId()).resolves.toBe('user_1');
+  });
+
+  it('names the suspension only to the holder of the suspended session (#22)', async () => {
+    configure();
+    mocks.authJs.mockResolvedValue({ user: { id: 'user_1' } });
+    mocks.isUserSuspended.mockResolvedValue(true);
+    await expect(signedOutError()).resolves.toBe('This account is suspended.');
+    mocks.isUserSuspended.mockRejectedValue(new Error('db down'));
+    await expect(signedOutError()).resolves.toBe('Authentication required');
+    mocks.isUserSuspended.mockClear();
+    mocks.authJs.mockResolvedValue(null);
+    await expect(signedOutError()).resolves.toBe('Authentication required');
+    expect(mocks.isUserSuspended).not.toHaveBeenCalled();
+  });
 
   it('signed out: no session returns null', async () => {
     configure();

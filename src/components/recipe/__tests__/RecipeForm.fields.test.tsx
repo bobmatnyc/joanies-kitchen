@@ -3,6 +3,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Recipe } from '@/lib/db/schema';
+import { toast } from '@/lib/toast';
 import { RecipeForm } from '../RecipeForm';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
@@ -84,6 +85,30 @@ describe('RecipeForm name-only save keeps stored fields (#184)', () => {
     expect(JSON.parse(payload.ingredients)).toEqual(['2 cups water']);
     expect('instructions' in payload).toBe(false);
     expect('tags' in payload).toBe(false);
+  });
+});
+
+describe('RecipeForm for an approved recipe', () => {
+  it('says before saving that a change waits for review, and confirms it afterwards', async () => {
+    updateRecipe.mockResolvedValue({
+      success: true,
+      data: { id: 'r-1', moderation_status: 'pending' },
+    });
+    render(<RecipeForm recipe={recipe(VALID)} editNeedsReview />);
+    expect(screen.getByRole('note')).toHaveTextContent(
+      "this recipe waits for review again. Only you and Joanie's Kitchen administrators can see it until it is approved."
+    );
+    await renameAndSubmit(updateRecipe);
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Recipe updated. It waits for review, and only you and Joanie's Kitchen administrators can see it until it is approved."
+      )
+    );
+  });
+
+  it('shows no notice when an edit needs no review', () => {
+    render(<RecipeForm recipe={recipe(VALID)} />);
+    expect(screen.queryByRole('note')).toBeNull();
   });
 });
 

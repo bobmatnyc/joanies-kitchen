@@ -3,6 +3,7 @@
 import { ChefHat, FolderHeart, Heart, LogIn, LogOut, Shield, User } from 'lucide-react';
 import Link from 'next/link';
 import { signOut } from 'next-auth/react';
+import { SignInLink } from '@/components/auth/SignInLink';
 import { UserAvatar } from '@/components/auth/UserAvatar';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -12,7 +13,7 @@ const MENU_ITEM =
   'flex items-center gap-2 rounded-md px-3 py-2 text-sm text-foreground hover:bg-muted transition-colors';
 
 // #22: the signed-in user gets a small account menu with sign-out.
-// Registration is closed, so there is no Register button.
+// The first sign-in creates the account, so there is no separate Register button.
 export function AuthButtons() {
   const { isLoaded, user } = useSessionUser();
 
@@ -26,12 +27,12 @@ export function AuthButtons() {
 
   if (!user) {
     return (
-      <Link href="/sign-in">
+      <SignInLink>
         <Button variant="ghost" size="sm">
           <LogIn className="h-4 w-4 mr-2" />
           Sign In
         </Button>
-      </Link>
+      </SignInLink>
     );
   }
 

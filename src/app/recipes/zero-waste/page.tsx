@@ -13,6 +13,9 @@ import { getResourcefulRecipes } from '@/app/actions/recipes';
 import { RecipeCard } from '@/components/recipe/RecipeCard';
 import { Button } from '@/components/ui/button';
 
+// Status changes made in the app refresh this page at once; hourly covers any other write.
+export const revalidate = 3600;
+
 export const metadata = {
   // #138: the root layout's title.template appends the brand.
   title: 'Zero-Waste Recipe Collection',

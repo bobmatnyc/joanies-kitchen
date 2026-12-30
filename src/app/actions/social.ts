@@ -12,10 +12,15 @@ import { unhideCommentResolvingReports } from '@/lib/comment-moderation';
 import { db } from '@/lib/db';
 import { recipeComments, recipeForks, recipes } from '@/lib/db/schema';
 import { userProfiles } from '@/lib/db/user-discovery-schema';
+import { TEXT_LIMITS } from '@/lib/rate-limit/limits';
+import { memberLimitRefusal } from '@/lib/rate-limit/member-limits';
+import { textProblem } from '@/lib/rate-limit/text-limits';
+import { ownerSuspended, recipeWithOwnerState } from '@/lib/recipe-public';
 import { type PublicRecipe, toPublicRecipe } from '@/lib/recipe-public-shape';
-import { canViewRecipe, getRecipeViewer } from '@/lib/recipe-visibility';
+import { canViewRecipe, getRecipeViewer, isRecipeViewable } from '@/lib/recipe-visibility';
 import { forkRecipeUnlessPendingDeletion } from '@/lib/services/social-service';
-import { getSessionUserId } from '@/lib/session-user';
+import { getSessionUserId, signedOutError } from '@/lib/session-user';
+import { userNotSuspended } from '@/lib/suspension/check';
 import { toErrorMessage } from '@/lib/utils/error-handling';
 
 // ==================
@@ -53,7 +58,7 @@ export async function forkRecipe(
 
     // Get the original recipe
     const originalRecipe = await db
-      .select()
+      .select(recipeWithOwnerState)
       .from(recipes)
       .where(eq(recipes.id, originalRecipeId))
       .limit(1);
@@ -62,6 +67,9 @@ export async function forkRecipe(
     if (originalRecipe.length === 0 || !canViewRecipe(originalRecipe[0], viewer)) {
       return { success: false, error: 'Recipe not found' };
     }
+
+    const limited = await memberLimitRefusal('new-recipe', userId); // jk-T0f
+    if (limited) return limited;
 
     // #208: the copy and its fork link are one guarded statement; nothing for a pending account.
     const newRecipe = await forkRecipeUnlessPendingDeletion(userId, originalRecipe[0]);
@@ -90,6 +98,8 @@ export async function forkRecipe(
  */
 export async function getRecipeForkCount(recipeId: string): Promise<DataResult<number>> {
   try {
+    if (!(await isRecipeViewable(recipeId))) return { success: true, data: 0 };
+
     const result = await db
       .select({ count: count() })
       .from(recipeForks)
@@ -118,7 +128,7 @@ export async function getOriginalRecipe(
   try {
     const forkInfo = await db
       .select({
-        originalRecipe: recipes,
+        originalRecipe: recipeWithOwnerState,
         forkedAt: recipeForks.created_at,
       })
       .from(recipeForks)
@@ -132,7 +142,10 @@ export async function getOriginalRecipe(
       .select({
         is_public: recipes.is_public,
         moderation_status: recipes.moderation_status,
+        deleted_at: recipes.deleted_at,
         user_id: recipes.user_id,
+        is_system_recipe: recipes.is_system_recipe,
+        owner_suspended: ownerSuspended,
       })
       .from(recipes)
       .where(eq(recipes.id, forkedRecipeId))
@@ -175,12 +188,22 @@ export async function addRecipeComment(
     const userId = await getSessionUserId();
 
     if (!userId) {
-      return { success: false, error: 'Authentication required' };
+      return { success: false, error: await signedOutError() };
     }
 
     if (!content || content.trim().length === 0) {
       return { success: false, error: 'Comment cannot be empty' };
     }
+
+    const tooLong = textProblem('comment', content.trim(), TEXT_LIMITS.comment); // jk-T0f
+    if (tooLong) return tooLong;
+
+    if (!(await isRecipeViewable(recipeId))) {
+      return { success: false, error: 'Recipe not found' };
+    }
+
+    const limited = await memberLimitRefusal('comment', userId); // jk-T0f
+    if (limited) return limited;
 
     // #208: refused in the insert statement itself for an account pending deletion.
     const { row: comment } = await insertUnlessPendingDeletion(
@@ -227,6 +250,8 @@ export async function getRecipeComments(
   recipeId: string
 ): Promise<DataResult<RecipeCommentWithProfile[]>> {
   try {
+    if (!(await isRecipeViewable(recipeId))) return { success: true, data: [] };
+
     const commentsWithProfiles = await db
       .select({
         id: recipeComments.id,
@@ -247,7 +272,8 @@ export async function getRecipeComments(
           eq(recipeComments.recipe_id, recipeId),
           eq(recipeComments.is_flagged, false), // Don't show flagged comments
           // #103: hide comments by an author with a pending account deletion.
-          authorNotPendingDeletion(recipeComments.user_id)
+          authorNotPendingDeletion(recipeComments.user_id),
+          userNotSuspended(recipeComments.user_id) // #22
         )
       )
       .orderBy(desc(recipeComments.created_at));
@@ -311,6 +337,9 @@ export async function updateRecipeComment(
     if (comment[0].user_id !== userId) {
       return { success: false, error: 'Unauthorized' };
     }
+
+    const tooLong = textProblem('comment', content.trim(), TEXT_LIMITS.comment, comment[0].content); // jk-T0f
+    if (tooLong) return tooLong;
 
     const [updatedComment] = await db
       .update(recipeComments)
@@ -384,6 +413,8 @@ export async function deleteRecipeComment(commentId: string): Promise<SuccessRes
  */
 export async function getRecipeCommentCount(recipeId: string): Promise<DataResult<number>> {
   try {
+    if (!(await isRecipeViewable(recipeId))) return { success: true, data: 0 };
+
     const result = await db
       .select({ count: count() })
       .from(recipeComments)
@@ -391,7 +422,8 @@ export async function getRecipeCommentCount(recipeId: string): Promise<DataResul
         and(
           eq(recipeComments.recipe_id, recipeId),
           eq(recipeComments.is_flagged, false),
-          authorNotPendingDeletion(recipeComments.user_id) // #103
+          authorNotPendingDeletion(recipeComments.user_id), // #103
+          userNotSuspended(recipeComments.user_id) // #22
         )
       );
 

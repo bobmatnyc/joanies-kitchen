@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { cloneRecipe } from '@/app/actions/recipe-cloning';
+import { signInPathFromHere } from '@/components/auth/SignInLink';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -58,7 +59,7 @@ export function CloneRecipeButton({
         className={className}
         onClick={() => {
           toast.error('Please sign in to clone recipes');
-          router.push('/sign-in');
+          router.push(signInPathFromHere());
         }}
         title={iconOnly ? 'Fork Recipe' : undefined}
       >

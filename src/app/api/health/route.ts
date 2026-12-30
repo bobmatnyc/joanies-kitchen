@@ -3,10 +3,12 @@
  *
  * Why: a public endpoint an uptime check can poll to learn whether the app
  * and its database are up.
- * What: runs `SELECT 1` with a short timeout. 200 only when every check
+ * What: reads `user_suspensions`, which every recipe query needs, with a short
+ * timeout, so a missing migration fails too. 200 only when every check
  * passes, else 503. Reports a check name and short reason only, never
  * connection strings or driver errors. No side effects, no paid APIs.
- * Test: `src/app/api/health/__tests__/route.test.ts`
+ * Test: `src/app/api/health/__tests__/route.test.ts`,
+ * `src/app/api/health/__tests__/route-schema.test.ts`
  */
 import { sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
@@ -26,7 +28,7 @@ async function checkDb(): Promise<CheckResult> {
   });
   try {
     const outcome = await Promise.race([
-      db.execute(sql`SELECT 1`).then(() => 'ok' as const),
+      db.execute(sql`SELECT 1 FROM user_suspensions LIMIT 1`).then(() => 'ok' as const),
       timeout,
     ]);
     return outcome === 'ok' ? { status: 'ok' } : { status: 'error', reason: 'timeout' };

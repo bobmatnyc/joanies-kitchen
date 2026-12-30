@@ -8,7 +8,7 @@
  * first, `PURGE_ACCOUNTS_PER_RUN` per run) and purges each in turn:
  * 1. collect the Vercel Blob URLs only this account references;
  * 2. delete those blobs;
- * 3. run `purgeStatements` as one `db.batch`, `users` row last.
+ * 3. run `purgeStatements` as one `db.batch`, `users` row and lifted suspensions last.
  *
  * A failure in any step leaves that account's `users` row in place, is logged,
  * is counted in `failed`, and the run moves to the next account. Re-running
@@ -23,6 +23,7 @@ import { DELETION_GRACE_PERIOD_MS } from '@/lib/account-deletion';
 import { isEnvAdminEmail } from '@/lib/auth-env';
 import { db } from '@/lib/db';
 import { users } from '@/lib/db/auth-schema';
+import { isUserSuspended } from '@/lib/suspension/check';
 import { collectPurgeBlobUrls } from './blobs';
 import { type PurgeTarget, purgeStatements } from './statements';
 
@@ -73,7 +74,8 @@ export async function purgeDueAccounts(now: Date = new Date()): Promise<PurgeRun
       await purgeAccount({
         userId: user.id,
         email: user.email,
-        keepRecipes: user.keep === true,
+        // #22: keeping them would publish what a suspension hides.
+        keepRecipes: user.keep === true && !(await isUserSuspended(user.id)),
         cutoff,
       });
       result.purged.push(user.id);

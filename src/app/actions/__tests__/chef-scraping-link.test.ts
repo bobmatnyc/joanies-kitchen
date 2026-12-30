@@ -81,8 +81,8 @@ beforeEach(async () => {
   await client.exec('DELETE FROM "scraping_jobs";');
   await client.exec(`INSERT INTO "chefs" (id, slug, name) VALUES
     ('${CHEF}', 'chef-a', 'Chef A'), ('${OTHER_CHEF}', 'chef-b', 'Chef B')`);
-  await client.exec(`INSERT INTO "recipes" (id, user_id, name, ingredients, instructions, source, is_public)
-    VALUES ('seed-1', 'system', 'Chicken Soup', '[]', '[]', '${SEED_URL}', true)`);
+  await client.exec(`INSERT INTO "recipes" (id, user_id, name, ingredients, instructions, source, is_public, moderation_status)
+    VALUES ('seed-1', 'system', 'Chicken Soup', '[]', '[]', '${SEED_URL}', true, 'approved')`);
   state.scraped = [];
   state.pages = [];
   state.titles = {};

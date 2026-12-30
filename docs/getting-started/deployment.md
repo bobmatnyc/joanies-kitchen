@@ -29,7 +29,7 @@ Complete guide for deploying Joanie's Kitchen to production on Vercel.
 
 - [ ] Neon PostgreSQL project created
 - [ ] pgvector extension enabled: `CREATE EXTENSION IF NOT EXISTS vector;`
-- [ ] Database migrations applied
+- [ ] Database migrations applied before the production build; the build stops when `user_suspensions` is missing
 - [ ] Database connection tested
 - [ ] Connection pooling enabled
 - [ ] SSL mode configured (`?sslmode=require`)
@@ -39,7 +39,7 @@ Complete guide for deploying Joanie's Kitchen to production on Vercel.
 - [ ] Google OAuth client created (Web application)
 - [ ] Redirect URI `https://joanies.kitchen/api/auth/callback/google` registered
 - [ ] OAuth consent screen published (In production)
-- [ ] Sign-in users seeded (registration is closed; see the [authentication guide](../guides/authentication.md))
+- [ ] Registration chosen: `AUTH_OPEN_REGISTRATION=1` for open, unset for closed with seeded users (see the [authentication guide](../guides/authentication.md))
 - [ ] Sign-in flow tested
 
 ## Deployment Steps
@@ -173,7 +173,7 @@ Run Lighthouse audit (Chrome DevTools):
 ### If Critical Bug Found
 
 1. Identify the issue
-2. Rollback to previous deployment in Vercel
+2. Rollback to previous deployment in Vercel. For a deployment from before migration `0011`, first do the steps in `drizzle/README.md`
 3. Fix bug in development
 4. Test thoroughly locally
 5. Redeploy after verification

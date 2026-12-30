@@ -4,6 +4,7 @@ import { Flag } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { hasUserFlagged } from '@/app/actions/flag-recipe';
+import { signInPathFromHere } from '@/components/auth/SignInLink';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useSessionUser } from '@/lib/use-session-user';
@@ -50,7 +51,7 @@ export function FlagButton({
   const handleClick = () => {
     if (!signedIn) {
       // Redirect to sign-in page
-      router.push(`/sign-in?redirect=/recipes/${recipeId}`);
+      router.push(signInPathFromHere());
       return;
     }
 

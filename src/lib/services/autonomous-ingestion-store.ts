@@ -14,6 +14,7 @@ import { db } from '@/lib/db';
 import { recipeOfTheDay } from '@/lib/db/autonomous-scraper-schema';
 import { chefRecipes, chefs } from '@/lib/db/chef-schema';
 import { recipes } from '@/lib/db/schema';
+import { newRecipeStatus } from '@/lib/recipe-public';
 import type { CanonicalKeyOverride } from '@/lib/recipes/canonical-url-conflict';
 import { canonicalizeSourceUrl } from '@/lib/recipes/dedup';
 import { pickRecipeImage } from '@/lib/utils/recipe-image-picker';
@@ -138,7 +139,7 @@ export async function storeIngestedRecipe(
       discovery_year: new Date().getFullYear(),
       license: 'ALL_RIGHTS_RESERVED',
       // Auto-approve system-scraped recipes (high-confidence path)
-      moderation_status: 'approved',
+      moderation_status: newRecipeStatus(true),
       qa_status: 'validated',
       // Zero-waste enrichment — all scraped recipes get baseline score/tags
       resourcefulness_score: 3, // Default mid-range; enrichment job can refine later

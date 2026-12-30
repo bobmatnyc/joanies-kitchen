@@ -17,10 +17,10 @@ import { AUTH_FILE, neonTestUserStore, prepareTestSession, TEST_USER } from './t
 setup('authenticate', async ({ context, page, baseURL }) => {
   if (!baseURL) throw new Error('Playwright baseURL must be set for the auth setup.');
 
-  const cookie = await prepareTestSession(process.env, baseURL, () =>
+  const cookies = await prepareTestSession(process.env, baseURL, () =>
     neonTestUserStore(process.env)
   );
-  await context.addCookies([cookie]);
+  await context.addCookies(cookies);
 
   const response = await page.request.get('/api/auth/session');
   expect(response.ok()).toBe(true);

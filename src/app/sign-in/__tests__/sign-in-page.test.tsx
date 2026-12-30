@@ -87,6 +87,37 @@ describe('SignInPage', () => {
   });
 });
 
+describe('SignInPage registration text (#22)', () => {
+  async function html(params: Record<string, string> = {}) {
+    mocks.sessionUserId.mockResolvedValue(SIGNED_OUT);
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    return renderToStaticMarkup(await SignInPage({ searchParams: Promise.resolve(params) }));
+  }
+
+  it('says who can join while registration is open, and that it is closed otherwise', async () => {
+    vi.stubEnv('AUTH_OPEN_REGISTRATION', '1');
+    expect(await html()).toContain('Anyone with a verified Google account can join');
+    vi.stubEnv('AUTH_OPEN_REGISTRATION', '');
+    const closed = await html();
+    expect(closed).toContain('New registration is currently closed');
+    expect(closed).toContain('Continue with Google');
+  });
+
+  it('tells a suspended user so, with the contact address', async () => {
+    const out = await html({ error: 'AccountSuspended' });
+    expect(out).toContain('This account is suspended.');
+    expect(out).toContain('mailto:');
+  });
+
+  it.each([
+    ['EmailNotVerified', 'Google has not verified the email address'],
+    ['RegistrationClosed', 'has no account here'],
+    ['OAuthAccountNotLinked', 'another Google account is already in use'],
+  ])('explains the refusal %s', async (error, message) => {
+    expect(await html({ error })).toContain(message);
+  });
+});
+
 describe('SignInPage on preview deployments (#154)', () => {
   async function html(vercelEnv: string) {
     vi.stubEnv('VERCEL_ENV', vercelEnv);

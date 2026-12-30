@@ -8,11 +8,17 @@
 export const dynamic = 'force-dynamic';
 
 import { Suspense } from 'react';
-import { getRecipesByStatus } from '@/app/actions/moderation';
+import { getModerationStats, getRecipesByStatus } from '@/app/actions/moderation';
 import { ModerationStats, ModerationStatsLoading } from '@/components/admin/ModerationStats';
 import { RecipeQueue } from '@/components/admin/RecipeQueue';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+
+/** How many recipes wait for review. Shows nothing when the count is not available. */
+async function PendingCount() {
+  const result = await getModerationStats();
+  return result.success && result.data ? <> ({result.data.totalPending})</> : null;
+}
 
 function LoadingSkeleton() {
   return (
@@ -87,7 +93,12 @@ export default function RecipeModerationPage() {
         <CardContent>
           <Tabs defaultValue="pending" className="w-full">
             <TabsList className="grid w-full grid-cols-5">
-              <TabsTrigger value="pending">Pending</TabsTrigger>
+              <TabsTrigger value="pending">
+                Waiting for review
+                <Suspense fallback={null}>
+                  <PendingCount />
+                </Suspense>
+              </TabsTrigger>
               <TabsTrigger value="approved">Approved</TabsTrigger>
               <TabsTrigger value="rejected">Rejected</TabsTrigger>
               <TabsTrigger value="flagged">Flagged</TabsTrigger>

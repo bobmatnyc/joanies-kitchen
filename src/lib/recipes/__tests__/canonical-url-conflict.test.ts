@@ -25,6 +25,7 @@ const state = vi.hoisted(() => ({
   skipPrecheck: false,
 }));
 
+vi.mock('@/lib/rate-limit/member-limits', () => import('@/lib/rate-limit/__tests__/allow-all'));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/db', () => ({
   get db() {

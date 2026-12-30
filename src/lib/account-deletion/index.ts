@@ -4,6 +4,7 @@ import { users } from '@/lib/db/auth-schema';
 import { recipes } from '@/lib/db/schema';
 import { userProfiles } from '@/lib/db/user-discovery-schema';
 import { canonicalUrlOnRestore, type RecipesRef } from '@/lib/recipes/canonical-url-conflict';
+import { userNotSuspended } from '@/lib/suspension/check';
 
 /**
  * Account soft delete with a 30-day grace period — #103 (D7c S4).
@@ -52,13 +53,14 @@ export function authorNotPendingDeletion(userId: AnyColumn | string): SQL {
 
 /**
  * #213: SQL condition for reading an owner's content: the viewer is the owner,
- * or the owner has no pending account deletion. A null viewer gets only the
- * second test. Nothing is written, so `restoreAccount` brings the rows back.
+ * or the owner has no pending account deletion and is not suspended (#22). A
+ * null viewer gets only the second test. Nothing is written, so `restoreAccount`
+ * or a lifted suspension brings the rows back.
  * Test: `src/lib/__tests__/collections-pending-deletion.test.ts`
  */
 export function ownerVisibleTo(ownerColumn: AnyColumn, viewerId: string | null | undefined): SQL {
-  const notPending = authorNotPendingDeletion(ownerColumn);
-  return viewerId ? sql`(${ownerColumn} = ${viewerId} OR ${notPending})` : notPending;
+  const active = sql`${authorNotPendingDeletion(ownerColumn)} AND ${userNotSuspended(ownerColumn)}`;
+  return viewerId ? sql`(${ownerColumn} = ${viewerId} OR (${active}))` : sql`(${active})`;
 }
 
 /**

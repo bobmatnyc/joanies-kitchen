@@ -12,6 +12,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { requireAuth } from '@/lib/auth-guard';
 import { discoverRecipeFromUrl, discoverRecipes } from '../recipe-discovery';
 
+vi.mock('@/lib/rate-limit/member-limits', () => import('@/lib/rate-limit/__tests__/allow-all'));
 // The limiter has its own PGlite tests (paid-paths-rate-limit); allow every call here.
 vi.mock('@/lib/rate-limit', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/rate-limit')>()),

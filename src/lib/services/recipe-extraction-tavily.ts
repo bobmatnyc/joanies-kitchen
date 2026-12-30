@@ -13,7 +13,9 @@ import {
 /** Fetch a page's raw content via Tavily Extract; null when Tavily returns none. */
 export async function fetchWithTavilyExtract(apiKey: string, url: string): Promise<string | null> {
   // #57: daily cost ceiling hard stop before the paid call.
-  await assertWithinDailyCap();
+  const ticket = await assertWithinDailyCap({
+    call: { provider: 'tavily', operation: 'extract.advanced' },
+  });
   const response = await fetch('https://api.tavily.com/extract', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -41,6 +43,7 @@ export async function fetchWithTavilyExtract(apiKey: string, url: string): Promi
   const allFailed = !data.results?.length && (data.failed_results?.length ?? 0) > 0;
   if (!allFailed) {
     await trackCost({
+      ticket,
       provider: 'tavily',
       operation: 'extract.advanced',
       units: unitsOrFloor(data.results?.length, TAVILY_EXTRACT_FLOOR_URLS),

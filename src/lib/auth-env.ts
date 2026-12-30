@@ -31,6 +31,16 @@ export function isAuthConfigured(): boolean {
 }
 
 /**
+ * Why: #22 — the one switch for new registrations. Closed is the default, so a
+ * missing or mistyped value never opens sign-up; existing users are unaffected.
+ * What: true only when AUTH_OPEN_REGISTRATION is `1` or `true` (trimmed, any case).
+ * Test: `src/lib/__tests__/auth-env.test.ts`
+ */
+export function isRegistrationOpen(): boolean {
+  return ['1', 'true'].includes(process.env.AUTH_OPEN_REGISTRATION?.trim().toLowerCase() ?? '');
+}
+
+/**
  * Why: the owner's admin emails must live only in the environment, never in
  * code, tests, docs or the database seed (#22 ruling A06).
  * What: parses AUTH_ADMIN_EMAILS (comma-separated) into trimmed, lower-case

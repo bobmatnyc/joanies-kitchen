@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useRecipeImageFallback } from '@/hooks/useRecipeImageFallback';
 import type { PublicRecipe as Recipe } from '@/lib/recipe-public-shape';
+import { recipeReviewLabel } from '@/lib/recipe-review-status';
 import {
   categorizeTag,
   categorizeTags,
@@ -101,6 +102,8 @@ const RecipeCardComponent = ({
   const systemRating = parseFloat(recipe.system_rating || '0') || 0;
   const userRating = parseFloat(recipe.avg_user_rating || '0') || 0;
   const isTopRated = systemRating >= 4.5 || userRating >= 4.5;
+
+  const reviewLabel = recipeReviewLabel(recipe.is_public, recipe.review_status);
 
   // Use slug for URL if available, otherwise fall back to ID
   // Include chef slug in URL params if provided for back navigation
@@ -240,8 +243,13 @@ const RecipeCardComponent = ({
             </div>
           )}
 
+          {reviewLabel && (
+            <Badge className="mb-2" variant="outline">
+              {reviewLabel.label}
+            </Badge>
+          )}
           {/* Title - Fixed height (2 lines) */}
-          <h3 className="text-lg md:text-xl font-heading text-jk-olive group-hover:text-jk-clay transition-colors line-clamp-2 leading-snug mb-2">
+          <h3 className="text-lg md:text-xl font-heading text-jk-olive group-hover:text-jk-clay transition-colors line-clamp-2 break-words leading-snug mb-2">
             {recipe.name}
           </h3>
 
@@ -333,6 +341,8 @@ export const RecipeCard = memo(RecipeCardComponent, (prevProps, nextProps) => {
 
   // If any other props changed, re-render
   if (
+    prevProps.recipe.is_public !== nextProps.recipe.is_public ||
+    prevProps.recipe.review_status !== nextProps.recipe.review_status ||
     prevProps.showSimilarity !== nextProps.showSimilarity ||
     prevProps.similarity !== nextProps.similarity ||
     prevProps.showRank !== nextProps.showRank ||

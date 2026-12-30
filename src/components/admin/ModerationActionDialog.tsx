@@ -19,6 +19,8 @@ import { Textarea } from '@/components/ui/textarea';
 interface ModerationActionDialogProps {
   recipeId: string;
   recipeName: string;
+  /** The content the moderator reads; an approval applies to this version only. */
+  contentVersion: string;
   action: 'approve' | 'reject' | 'flag' | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -28,6 +30,7 @@ interface ModerationActionDialogProps {
 export function ModerationActionDialog({
   recipeId,
   recipeName,
+  contentVersion,
   action,
   open,
   onOpenChange,
@@ -52,7 +55,7 @@ export function ModerationActionDialog({
 
       switch (action) {
         case 'approve':
-          result = await approveRecipe(recipeId, notes || undefined);
+          result = await approveRecipe(recipeId, contentVersion, notes || undefined);
           break;
         case 'reject':
           result = await rejectRecipe(recipeId, notes);
