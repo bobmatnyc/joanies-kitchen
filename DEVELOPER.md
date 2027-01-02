@@ -1125,6 +1125,34 @@ DATABASE_URL=<branch-url> pnpm db:migrate
 - Database insights (Neon dashboard)
 - Custom logging (console.error, structured logs)
 
+**Neon branch count**
+
+Check the count at each operational review. This command is read-only.
+
+```bash
+NEON_PROFILE=bobmatnyc neonctl branches list --project-id autumn-forest-97440143 -o json |
+  jq '{total: length, preview: ([.[] | select(.name | startswith("preview/"))] | length)}'
+```
+
+A normal count is the production branch plus one `preview/<git-branch>` branch for
+each open PR. Other non-preview branches add to `total`. Check that you know why each
+one exists.
+
+If `preview` is higher than the number of open PRs:
+
+1. List the branch names:
+   `NEON_PROFILE=bobmatnyc neonctl branches list --project-id autumn-forest-97440143`
+2. Find `preview/*` branches whose PR is merged or closed (`gh pr list --state all`).
+3. Delete a branch only after you confirm both: its PR is merged or closed, and no
+   open PR uses the git branch. Match the names exactly.
+
+GitHub delete-branch-on-merge is on. It covers merged PRs only. Delete the git branch
+of a closed, unmerged PR by hand.
+
+The Neon integration can remove a preview branch after its git branch is deleted.
+This works only if "Automatically delete obsolete Neon branches" is enabled in the
+Neon console. The cleanup runs at the next preview deployment.
+
 ---
 
 ## Development Best Practices
